@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import { store, saveStore } from './store.ts';
 
@@ -213,9 +214,6 @@ export async function generateEnrollmentPdfBuffer(enrollmentId: number): Promise
   const enrollment = store.enrollments.find((e) => e.enrollment_id === enrollmentId);
   if (!enrollment) return null;
 
-  const sec = store.sections.find((s) => s.section_id === enrollment.section_id);
-  const course = sec ? store.courses.find((c) => c.code === sec.course_code) : undefined;
-
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50 });
     const chunks: Buffer[] = [];
@@ -223,26 +221,19 @@ export async function generateEnrollmentPdfBuffer(enrollmentId: number): Promise
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    doc.font('Helvetica-Bold').fontSize(16).text('ACADEX - Official Enrollment & Schedule Confirmation', 50, 60);
-
-    const lines = [
-      `Approval Reference ID: #${enrollment.approval_id}`,
-      `Issued At: ${enrollment.created_at}`,
-      `Student ID (Synthetic): ${enrollment.student_code}`,
-      `Course Code: ${sec?.course_code ?? 'N/A'}`,
-      `Course Title: ${course?.title ?? 'N/A'}`,
-      `Section: ${sec?.section_name ?? 'N/A'}`,
-      `Schedule: ${sec?.days_time ?? 'N/A'}`,
-      `Room: ${sec?.room ?? 'N/A'}`,
-      `Approved Fee (JOD): ${enrollment.fee_jod.toFixed(2)}`,
-      'Status: APPROVED BY ADMIN & RECORDED IN DATABASE',
-    ];
-
-    doc.font('Helvetica').fontSize(11);
-    let y = 105;
-    for (const line of lines) {
-      doc.text(line, 50, y);
-      y += 24;
+    const customContent = enrollment.receipt_content?.trim();
+    if (customContent) {
+      const unicodeFontPath = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+      if (fs.existsSync(unicodeFontPath)) {
+        doc.font(unicodeFontPath);
+      } else {
+        doc.font('Helvetica');
+      }
+      const hasArabic = /[\u0600-\u06FF]/.test(customContent);
+      doc.fontSize(12).text(customContent, 50, 60, {
+        align: hasArabic ? 'right' : 'left',
+        width: doc.page.width - 100,
+      });
     }
 
     doc.end();

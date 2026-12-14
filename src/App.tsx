@@ -546,6 +546,23 @@ export default function App() {
     }
   };
 
+  const handleUpdateEnrollment = async (id: number, payload: Record<string, unknown>) => {
+    try {
+      const res = await fetch(`/api/enrollments/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
+    }
+  };
+
   const handleLogout = () => {
     updateSession(null);
     setAppState(null);
@@ -731,10 +748,13 @@ export default function App() {
           <ApprovalsTab
             approvals={approvals}
             enrollments={enrollments}
+            sections={sections}
+            students={students}
             onApprove={handleApprove}
             onReject={handleReject}
             onDeleteApproval={handleDeleteApproval}
             onDeleteEnrollment={handleDeleteEnrollment}
+            onUpdateEnrollment={handleUpdateEnrollment}
           />
         )}
 

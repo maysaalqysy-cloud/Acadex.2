@@ -67,6 +67,11 @@ export interface Enrollment {
   fee_jod: number;
   receipt_path: string;
   created_at: string;
+  receipt_label?: string;
+  receipt_title?: string;
+  receipt_status?: string;
+  receipt_note?: string;
+  receipt_content?: string;
 }
 
 export interface ToolLogEntry {

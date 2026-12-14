@@ -9,6 +9,7 @@ import {
   FileCheck2,
   FileDown,
   MessageSquare,
+  Pencil,
   Settings,
   SlidersHorizontal,
   Trash2,
@@ -17,7 +18,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { AcademySettings, Approval, Enrollment, MenuLabels, Student } from '../types';
+import type { AcademySettings, Approval, Enrollment, JoinedSection, MenuLabels, Student } from '../types';
 
 interface StudentsTabProps {
   students: Student[];
@@ -236,21 +237,81 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
 interface ApprovalsTabProps {
   approvals: Approval[];
   enrollments: Enrollment[];
+  sections?: JoinedSection[];
+  students?: Student[];
   onApprove: (id: number) => Promise<{ ok: boolean; error?: string; receipt_pdf?: string }>;
   onReject: (id: number) => Promise<{ ok: boolean; error?: string }>;
   onDeleteApproval?: (id: number) => Promise<{ ok: boolean; error?: string }>;
   onDeleteEnrollment?: (id: number) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateEnrollment?: (
+    id: number,
+    payload: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; error?: string; message?: string }>;
 }
 
 export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
   approvals,
   enrollments,
+  sections = [],
+  students = [],
   onApprove,
   onReject,
   onDeleteApproval,
   onDeleteEnrollment,
+  onUpdateEnrollment,
 }) => {
   const [banner, setBanner] = useState<{ type: 'ok' | 'err' | 'warn'; text: string } | null>(null);
+  const [editingEnr, setEditingEnr] = useState<Enrollment | null>(null);
+  const [editStudentCode, setEditStudentCode] = useState('');
+  const [editSectionId, setEditSectionId] = useState<number>(0);
+  const [editFeeJod, setEditFeeJod] = useState<string>('0');
+  const [editCreatedAt, setEditCreatedAt] = useState('');
+  const [editReceiptContent, setEditReceiptContent] = useState('');
+  const [savingReceipt, setSavingReceipt] = useState(false);
+  const [receiptEditError, setReceiptEditError] = useState<string | null>(null);
+
+  const openReceiptEditor = (enr: Enrollment) => {
+    setEditingEnr(enr);
+    setEditStudentCode(enr.student_code);
+    setEditSectionId(enr.section_id);
+    setEditFeeJod(String(enr.fee_jod));
+    setEditCreatedAt(enr.created_at);
+    setEditReceiptContent(enr.receipt_content || '');
+    setReceiptEditError(null);
+  };
+
+  const handleSaveReceipt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEnr || !onUpdateEnrollment) return;
+    const parsedFee = Number(editFeeJod);
+    if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+      setReceiptEditError('يرجى إدخال قيمة رسوم صالحة.');
+      return;
+    }
+    if (!editStudentCode.trim()) {
+      setReceiptEditError('يرجى إدخال كود المتدرب.');
+      return;
+    }
+    setSavingReceipt(true);
+    setReceiptEditError(null);
+    const res = await onUpdateEnrollment(editingEnr.enrollment_id, {
+      student_code: editStudentCode.trim(),
+      section_id: editSectionId,
+      fee_jod: parsedFee,
+      created_at: editCreatedAt.trim() || editingEnr.created_at,
+      receipt_content: editReceiptContent,
+    });
+    setSavingReceipt(false);
+    if (res.ok) {
+      setBanner({
+        type: 'ok',
+        text: res.message || `تم تحديث الإيصال #${editingEnr.enrollment_id} بنجاح.`,
+      });
+      setEditingEnr(null);
+    } else {
+      setReceiptEditError(res.error || 'تعذر حفظ تعديلات الإيصال.');
+    }
+  };
 
   const handleApprove = async (id: number) => {
     const res = await onApprove(id);
@@ -450,14 +511,17 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
                     <td className="px-4 py-3 text-slate-500 dark:text-blue-200/70 font-mono">{enr.created_at}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <a
-                          href={enr.receipt_path}
-                          download
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white font-semibold hover:brightness-110 transition-all shadow-sm"
-                        >
-                          <FileDown className="w-3.5 h-3.5" />
-                          <span>تحميل PDF</span>
-                        </a>
+                        {onUpdateEnrollment && (
+                          <button
+                            type="button"
+                            onClick={() => openReceiptEditor(enr)}
+                            title="تحرير الإيصال"
+                            aria-label={`تحرير الإيصال #${enr.enrollment_id}`}
+                            className="w-8 h-8 rounded-full border border-blue-300/80 dark:border-blue-400/30 text-[#1565FF] dark:text-[#60A5FA] hover:bg-blue-50 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {onDeleteEnrollment && (
                           <button
                             type="button"
@@ -485,6 +549,171 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Receipt & Enrollment Editor Modal */}
+      {editingEnr && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-receipt-modal-title"
+        >
+          <form
+            onSubmit={handleSaveReceipt}
+            className="w-full max-w-lg rounded-3xl border border-blue-300/80 dark:border-blue-300/25 bg-[#EEF5FF] dark:bg-[#071D52] p-5 sm:p-6 shadow-2xl space-y-4 text-right"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-[#2B82FF] text-white flex items-center justify-center shrink-0">
+                  <Pencil className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 id="edit-receipt-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                    تحرير الإيصال #{editingEnr.enrollment_id}
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-blue-200/75">
+                    تعديل بيانات التسجيل ومحتوى إيصال PDF القابل للتحميل
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingEnr(null)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-full bg-blue-100/70 dark:bg-white/10 hover:bg-blue-200 dark:hover:bg-white/20 text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1">
+                <label className="block font-medium text-slate-600 dark:text-blue-200/80">تاريخ الإصدار</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editCreatedAt}
+                  onChange={(e) => setEditCreatedAt(e.target.value)}
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white font-mono text-left focus:outline-none focus:border-[#2B82FF]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-medium text-slate-600 dark:text-blue-200/80">كود المتدرب</label>
+                {students.length > 0 ? (
+                  <select
+                    value={editStudentCode}
+                    onChange={(e) => setEditStudentCode(e.target.value)}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white font-mono focus:outline-none focus:border-[#2B82FF]"
+                  >
+                    {!students.some((s) => s.student_code === editStudentCode) && (
+                      <option value={editStudentCode}>{editStudentCode}</option>
+                    )}
+                    {students.map((s) => (
+                      <option key={s.student_code} value={s.student_code}>
+                        {s.student_code} — {s.display_label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={editStudentCode}
+                    onChange={(e) => setEditStudentCode(e.target.value)}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white font-mono focus:outline-none focus:border-[#2B82FF]"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-medium text-slate-600 dark:text-blue-200/80">الشعبة</label>
+                {sections.length > 0 ? (
+                  <select
+                    value={editSectionId}
+                    onChange={(e) => setEditSectionId(Number(e.target.value))}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
+                  >
+                    {!sections.some((s) => s.section_id === editSectionId) && (
+                      <option value={editSectionId}>#{editSectionId}</option>
+                    )}
+                    {sections.map((s) => (
+                      <option key={s.section_id} value={s.section_id}>
+                        #{s.section_id} · {s.course_code} ({s.section_name})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    value={editSectionId}
+                    onChange={(e) => setEditSectionId(Number(e.target.value))}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#2B82FF]"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-medium text-slate-600 dark:text-blue-200/80">الرسوم (د.أ)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={editFeeJod}
+                  onChange={(e) => setEditFeeJod(e.target.value)}
+                  className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#2B82FF]"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block font-medium text-slate-600 dark:text-blue-200/80">
+                    محتوى ملف PDF (فارغ افتراضياً)
+                  </label>
+                  {editReceiptContent.trim() !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => setEditReceiptContent('')}
+                      className="text-[11px] font-semibold text-rose-600 dark:text-rose-300 hover:underline cursor-pointer"
+                    >
+                      تفريغ الملف
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={5}
+                  value={editReceiptContent}
+                  onChange={(e) => setEditReceiptContent(e.target.value)}
+                  placeholder="اتركه فارغاً لتحميل ملف PDF فارغ، أو اكتب هنا المحتوى الذي تريد طباعته داخل الملف..."
+                  className="w-full px-3 py-2 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-slate-900 dark:text-white leading-relaxed focus:outline-none focus:border-[#2B82FF]"
+                />
+              </div>
+            </div>
+
+            {receiptEditError && (
+              <div className="rounded-xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                {receiptEditError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingEnr(null)}
+                className="min-h-[40px] px-4 py-2 rounded-full border border-blue-300/80 dark:border-blue-400/25 text-slate-700 dark:text-blue-100 hover:bg-blue-100/60 dark:hover:bg-white/10 text-xs font-semibold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={savingReceipt}
+                className="min-h-[40px] px-5 py-2 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shadow-sm"
+              >
+                {savingReceipt ? 'جاري الحفظ...' : 'حفظ وتحديث الإيصال'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

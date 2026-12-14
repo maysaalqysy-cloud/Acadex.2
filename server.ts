@@ -597,6 +597,105 @@ app.delete('/api/enrollments/:id', (req, res) => {
   res.json({ ok: true, message: `تم حذف التسجيل #${enrollmentId} بنجاح.` });
 });
 
+app.put('/api/enrollments/:id', (req, res) => {
+  const enrollmentId = Number(req.params.id);
+  if (!Number.isFinite(enrollmentId)) {
+    res.status(400).json({ ok: false, error: 'رقم التسجيل غير صالح.' });
+    return;
+  }
+  const enrollment = store.enrollments.find((e) => e.enrollment_id === enrollmentId);
+  if (!enrollment) {
+    res.status(404).json({ ok: false, error: 'التسجيل غير موجود.' });
+    return;
+  }
+
+  const {
+    student_code,
+    section_id,
+    fee_jod,
+    created_at,
+    receipt_label,
+    receipt_title,
+    receipt_status,
+    receipt_note,
+    receipt_content,
+  } = req.body || {};
+
+  if (section_id !== undefined) {
+    const newSecId = Number(section_id);
+    if (!Number.isFinite(newSecId)) {
+      res.status(400).json({ ok: false, error: 'رقم الشعبة غير صالح.' });
+      return;
+    }
+    if (newSecId !== enrollment.section_id) {
+      const newSec = store.sections.find((s) => s.section_id === newSecId);
+      if (!newSec) {
+        res.status(404).json({ ok: false, error: 'الشعبة المختارة غير موجودة.' });
+        return;
+      }
+      if (newSec.available_seats <= 0) {
+        res.status(400).json({ ok: false, error: 'لا توجد مقاعد شاغرة متبقية في الشعبة المختارة.' });
+        return;
+      }
+      const oldSec = store.sections.find((s) => s.section_id === enrollment.section_id);
+      if (oldSec && oldSec.available_seats < oldSec.total_seats) {
+        oldSec.available_seats += 1;
+      }
+      newSec.available_seats -= 1;
+
+      const oldStu = store.students.find((s) => s.student_code === enrollment.student_code);
+      if (oldStu && oldStu.enrolled_section_id === enrollment.section_id) {
+        oldStu.enrolled_section_id = newSecId;
+      }
+      enrollment.section_id = newSecId;
+    }
+  }
+
+  if (student_code !== undefined) {
+    const cleanCode = String(student_code).trim().toUpperCase();
+    if (!cleanCode) {
+      res.status(400).json({ ok: false, error: 'كود المتدرب لا يمكن أن يكون فارغاً.' });
+      return;
+    }
+    enrollment.student_code = cleanCode;
+  }
+
+  if (fee_jod !== undefined) {
+    const parsedFee = Number(fee_jod);
+    if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+      res.status(400).json({ ok: false, error: 'قيمة الرسوم غير صالحة.' });
+      return;
+    }
+    enrollment.fee_jod = parsedFee;
+  }
+
+  if (created_at !== undefined) {
+    const cleanDate = String(created_at).trim();
+    if (cleanDate) {
+      enrollment.created_at = cleanDate;
+    }
+  }
+
+  if (receipt_label !== undefined) {
+    enrollment.receipt_label = String(receipt_label).trim() || undefined;
+  }
+  if (receipt_title !== undefined) {
+    enrollment.receipt_title = String(receipt_title).trim() || undefined;
+  }
+  if (receipt_status !== undefined) {
+    enrollment.receipt_status = String(receipt_status).trim() || undefined;
+  }
+  if (receipt_note !== undefined) {
+    enrollment.receipt_note = String(receipt_note).trim() || undefined;
+  }
+  if (receipt_content !== undefined) {
+    enrollment.receipt_content = String(receipt_content).trim() ? String(receipt_content) : undefined;
+  }
+
+  saveStore();
+  res.json({ ok: true, enrollment, message: `تم تحديث الإيصال والتسجيل #${enrollmentId} بنجاح.` });
+});
+
 app.get('/api/receipts/:enrollmentId/pdf', async (req, res) => {
   const enrollmentId = Number(req.params.enrollmentId);
   if (!Number.isFinite(enrollmentId)) {
@@ -616,6 +715,7 @@ app.get('/api/receipts/:enrollmentId/pdf', async (req, res) => {
     }
     const filename = `acadex_receipt_approval_${enrollment.approval_id}_${enrollment.student_code}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(pdfBuf);
   } catch (err) {
