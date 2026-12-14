@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { store } from './store.ts';
+import { store, saveStore } from './store.ts';
 
 export function searchCoursesAndSections(keyword: string = '') {
   const raw = String(keyword || '').trim().toLowerCase();
@@ -153,6 +153,7 @@ export function createApprovalRequest(
     status: 'PENDING',
     created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
   });
+  saveStore();
 
   return {
     approval_id: approvalId,
@@ -195,6 +196,7 @@ export function approveAndExecuteSafe(approvalId: number) {
     receipt_path: receiptPath,
     created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
   });
+  saveStore();
 
   return {
     ok: true,

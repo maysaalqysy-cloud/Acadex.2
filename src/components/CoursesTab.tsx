@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, BookOpen, LayoutGrid, PlayCircle, Plus, Search, Table as TableIcon } from 'lucide-react';
-import type { JoinedSection } from '../types';
+import { BookOpen, CheckCircle2, Clock, Heart, PlayCircle, Plus, Search, Send, Trash2 } from 'lucide-react';
+import type { Approval, Enrollment, JoinedSection, Student } from '../types';
+import type { AppTabId } from './OverviewHub';
 import campusBannerImg from '../assets/images/academy_campus_banner_1797185751579.jpg';
 import codingLabImg from '../assets/images/programming_coding_lab_1797189375226.jpg';
 import heroImg from '../assets/images/academy_login_hero_1797185750949.jpg';
@@ -11,15 +12,48 @@ const YOUTUBE_PROGRAMMING_URL = 'https://www.youtube.com/?app=desktop&hl=ar';
 
 interface CoursesTabProps {
   sections: JoinedSection[];
+  students?: Student[];
+  approvals?: Approval[];
+  enrollments?: Enrollment[];
+  savedCourses?: string[];
+  onToggleSaveCourse?: (code: string) => Promise<void>;
+  viewMode?: 'grid' | 'table' | 'chart';
+  savedOnly?: boolean;
+  onResetSavedOnly?: () => void;
+  selectedStudentCode?: string;
+  onChangeStudentCode?: (code: string) => void;
   isAdmin: boolean;
   onAddCourse: (payload: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  onDeleteSection?: (sectionId: number) => Promise<{ ok: boolean; error?: string; message?: string }>;
+  onSubmitApproval?: (payload: {
+    student_code: string;
+    section_id: number;
+    note?: string;
+  }) => Promise<{ ok: boolean; error?: string; message?: string; approval_id?: number }>;
+  onNavigate?: (tab: AppTabId) => void;
 }
 
-export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAddCourse }) => {
+export const CoursesTab: React.FC<CoursesTabProps> = ({
+  sections,
+  students = [],
+  approvals = [],
+  enrollments = [],
+  savedCourses = [],
+  onToggleSaveCourse,
+  viewMode = 'grid',
+  savedOnly = false,
+  onResetSavedOnly,
+  selectedStudentCode = 'STU-101',
+  onChangeStudentCode,
+  isAdmin,
+  onAddCourse,
+  onDeleteSection,
+  onSubmitApproval,
+  onNavigate,
+}) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [trackFilter, setTrackFilter] = useState('الكل');
   const [modeFilter, setModeFilter] = useState('الكل');
-  const [viewMode, setViewMode] = useState<'grid' | 'table' | 'chart'>('grid');
   const [showAddForm, setShowAddForm] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
 
@@ -37,6 +71,35 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
   const [totalSeats, setTotalSeats] = useState(30);
   const [formFeedback, setFormFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [requestingSectionId, setRequestingSectionId] = useState<number | null>(null);
+  const [requestBanner, setRequestBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const studentCodes = useMemo(
+    () => Array.from(new Set(['STU-101', 'STU-102', 'STU-103', 'STU-104', ...students.map((s) => s.student_code)])),
+    [students],
+  );
+
+  const handleRequestSeat = async (sectionId: number) => {
+    if (!onSubmitApproval) return;
+    setRequestBanner(null);
+    setRequestingSectionId(sectionId);
+    const res = await onSubmitApproval({
+      student_code: selectedStudentCode,
+      section_id: sectionId,
+    });
+    setRequestingSectionId(null);
+    if (res.ok) {
+      setRequestBanner({
+        type: 'ok',
+        text: res.message || `تم رفع طلب التسجيل للشعبة #${sectionId} إلى الإدارة.`,
+      });
+    } else {
+      setRequestBanner({
+        type: 'err',
+        text: res.error || 'تعذر إرسال طلب التسجيل.',
+      });
+    }
+  };
 
   const trackOptions = useMemo(() => {
     const unique = Array.from(new Set(sections.map((s) => s.track_name).filter(Boolean))).sort();
@@ -46,6 +109,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sections.filter((row) => {
+      if (savedOnly && !savedCourses.includes(row.course_code)) return false;
       if (trackFilter !== 'الكل' && row.track_name !== trackFilter) return false;
       if (modeFilter !== 'الكل' && !row.training_mode.includes(modeFilter)) return false;
       if (q) {
@@ -54,7 +118,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
       }
       return true;
     });
-  }, [sections, trackFilter, modeFilter, searchQuery]);
+  }, [sections, savedOnly, savedCourses, trackFilter, modeFilter, searchQuery]);
 
   const maxSeats = useMemo(
     () => Math.max(1, ...filtered.map((s) => Math.max(s.total_seats, s.available_seats))),
@@ -134,7 +198,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
             <button
               type="button"
               onClick={() => setShowAddForm((prev) => !prev)}
-              className="min-h-[42px] px-5 py-2 rounded-full bg-white text-[#062266] hover:bg-blue-50 text-xs font-bold transition-all duration-150 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-md"
+              className="min-h-[42px] px-5 py-2 rounded-full bg-[#EEF5FF] text-[#062266] hover:bg-[#DCEBFF] text-xs font-bold transition-all duration-150 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-md"
             >
               <Plus className="w-4 h-4" />
               <span>{showAddForm ? 'إخفاء نموذج الإضافة' : 'إضافة دورة وشعبة'}</span>
@@ -145,7 +209,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
 
       {/* Admin Add Form (Collapsible Sapphire Glass Card) */}
       {isAdmin && showAddForm && (
-        <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-4 shadow-sm">
+        <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-4 shadow-sm">
           <h3 className="text-base font-bold text-slate-900 dark:text-white">
             إضافة دورة وشعبة تدريبية جديدة
           </h3>
@@ -153,15 +217,15 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">رمز الدورة (مثال: DB-401)</label>
-                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm font-mono focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm font-mono focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">اسم الدورة</label>
-                <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">المسار التدريبي</label>
-                <select value={trackName} onChange={(e) => setTrackName(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
+                <select value={trackName} onChange={(e) => setTrackName(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
                   <option value="قواعد البيانات والبيانات">قواعد البيانات والبيانات</option>
                   <option value="هندسة البرمجيات والويب">هندسة البرمجيات والويب</option>
                   <option value="الذكاء الاصطناعي والبيانات">الذكاء الاصطناعي والبيانات</option>
@@ -170,14 +234,14 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">مدة الدورة (أسابيع)</label>
-                <input type="number" min={1} max={24} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
+                <input type="number" min={1} max={24} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">المستوى</label>
-                <select value={level} onChange={(e) => setLevel(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
+                <select value={level} onChange={(e) => setLevel(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
                   <option value="مبتدئ">مبتدئ</option>
                   <option value="متوسط">متوسط</option>
                   <option value="متقدم">متقدم</option>
@@ -185,15 +249,15 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">رسوم الدورة (د.أ)</label>
-                <input type="number" min={0} step={5} value={fee} onChange={(e) => setFee(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
+                <input type="number" min={0} step={5} value={fee} onChange={(e) => setFee(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">اسم المدرب</label>
-                <input type="text" value={instructor} onChange={(e) => setInstructor(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={instructor} onChange={(e) => setInstructor(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">نمط التدريب</label>
-                <select value={mode} onChange={(e) => setMode(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
+                <select value={mode} onChange={(e) => setMode(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
                   <option value="حضوري">حضوري</option>
                   <option value="أونلاين">أونلاين</option>
                   <option value="مدمج">مدمج</option>
@@ -204,19 +268,19 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">اسم الشعبة</label>
-                <input type="text" value={sectionName} onChange={(e) => setSectionName(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={sectionName} onChange={(e) => setSectionName(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">الأيام والوقت</label>
-                <input type="text" value={daysTime} onChange={(e) => setDaysTime(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={daysTime} onChange={(e) => setDaysTime(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">القاعة / المنصة</label>
-                <input type="text" value={room} onChange={(e) => setRoom(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={room} onChange={(e) => setRoom(e.target.value)} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">إجمالي المقاعد</label>
-                <input type="number" min={5} step={5} value={totalSeats} onChange={(e) => setTotalSeats(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
+                <input type="number" min={5} step={5} value={totalSeats} onChange={(e) => setTotalSeats(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
               </div>
             </div>
 
@@ -243,9 +307,28 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
         </div>
       )}
 
-      {/* Search, Filters & Segmented View Switcher */}
-      <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+      {/* Search & Filters */}
+      <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-4 shadow-sm">
+        <div className={`grid grid-cols-1 ${!isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
+          {!isAdmin && (
+            <div className="space-y-1">
+              <label htmlFor="courses-student-code" className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">
+                التقديم بكود المتدرب
+              </label>
+              <select
+                id="courses-student-code"
+                value={selectedStudentCode}
+                onChange={(e) => onChangeStudentCode?.(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm font-mono font-semibold text-[#1565FF] dark:text-[#60A5FA] focus:outline-none focus:border-[#2B82FF]"
+              >
+                {studentCodes.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="space-y-1">
             <label htmlFor="course-search" className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">
               بحث في الدورات
@@ -258,7 +341,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="اسم الدورة، الرمز، أو المدرب"
-                className="w-full min-h-[42px] pr-10 pl-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
+                className="w-full min-h-[42px] pr-10 pl-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
               />
             </div>
           </div>
@@ -271,7 +354,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
               id="track-filter"
               value={trackFilter}
               onChange={(e) => setTrackFilter(e.target.value)}
-              className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
+              className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
             >
               {trackOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -289,7 +372,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
               id="mode-filter"
               value={modeFilter}
               onChange={(e) => setModeFilter(e.target.value)}
-              className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
+              className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
             >
               {['الكل', 'حضوري', 'أونلاين', 'مدمج'].map((opt) => (
                 <option key={opt} value={opt}>
@@ -299,51 +382,32 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
             </select>
           </div>
         </div>
-
-        {/* Pill Segmented View Switcher */}
-        <div className="inline-flex items-center p-1 rounded-full bg-blue-100/80 dark:bg-[#04112E] border border-blue-200/80 dark:border-blue-400/20 self-start lg:self-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
-              viewMode === 'grid'
-                ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                : 'text-slate-600 dark:text-blue-100/75 hover:text-[#1565FF] dark:hover:text-white'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>بطاقات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('table')}
-            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
-              viewMode === 'table'
-                ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                : 'text-slate-600 dark:text-blue-100/75 hover:text-[#1565FF] dark:hover:text-white'
-            }`}
-          >
-            <TableIcon className="w-3.5 h-3.5" />
-            <span>جدول كامل</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('chart')}
-            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
-              viewMode === 'chart'
-                ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                : 'text-slate-600 dark:text-blue-100/75 hover:text-[#1565FF] dark:hover:text-white'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>السعة</span>
-          </button>
-        </div>
       </div>
+
+      {requestBanner && (
+        <div
+          className={`rounded-2xl px-4 py-3 text-xs sm:text-sm border flex flex-wrap items-center justify-between gap-3 ${
+            requestBanner.type === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-200'
+              : 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-200'
+          }`}
+        >
+          <span>{requestBanner.text}</span>
+          {requestBanner.type === 'ok' && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('plan')}
+              className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+            >
+              متابعة طلباتي
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Empty State */}
       {filtered.length === 0 && (
-        <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-white/85 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center space-y-2">
+        <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-[#E5F0FF]/90 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center space-y-2">
           <p className="text-sm font-medium text-slate-700 dark:text-blue-100">
             لا توجد دورات مطابقة لخيارات البحث الحالية.
           </p>
@@ -353,6 +417,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
               setSearchQuery('');
               setTrackFilter('الكل');
               setModeFilter('الكل');
+              onResetSavedOnly?.();
             }}
             className="text-xs font-semibold text-[#1565FF] dark:text-[#60A5FA] hover:underline cursor-pointer"
           >
@@ -370,7 +435,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
             return (
               <article
                 key={s.section_id}
-                className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden flex flex-col justify-between shadow-sm hover:border-[#2B82FF] dark:hover:border-blue-300/45 transition-all duration-150"
+                className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden flex flex-col justify-between shadow-sm hover:border-[#2B82FF] dark:hover:border-blue-300/45 transition-all duration-150"
               >
                 <div className="relative h-28 bg-[#041438]">
                   <img
@@ -409,7 +474,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                     </div>
                   </div>
 
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-blue-400/15">
+                  <div className="space-y-3 pt-2 border-t border-blue-200/70 dark:border-blue-400/15">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-500 dark:text-blue-200/75">المقاعد المتاحة</span>
@@ -417,7 +482,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                           {s.available_seats} / {s.total_seats}
                         </span>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-blue-100 dark:bg-[#04112E] overflow-hidden">
+                      <div className="h-2 w-full rounded-full bg-[#CFE2FF] dark:bg-[#04112E] overflow-hidden">
                         <div
                           className="h-full bg-gradient-to-r from-[#2B82FF] to-[#60A5FA] rounded-full transition-all duration-300"
                           style={{ width: `${pct}%` }}
@@ -429,7 +494,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                       <span className="text-xs text-slate-500 dark:text-blue-200/70 tabular-nums">
                         شعبة #{s.section_id}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         {s.track_name.includes('البرمجيات') && (
                           <a
                             href={YOUTUBE_PROGRAMMING_URL}
@@ -444,8 +509,81 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                         <span className="text-base font-bold text-[#1565FF] dark:text-[#60A5FA] tabular-nums">
                           {s.fee_jod} د.أ
                         </span>
+                        {onToggleSaveCourse && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleSaveCourse(s.course_code)}
+                            title={savedCourses.includes(s.course_code) ? 'حذف من المحفوظات' : 'حفظ الدورة'}
+                            aria-label={savedCourses.includes(s.course_code) ? 'حذف من المحفوظات' : 'حفظ الدورة'}
+                            className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                              savedCourses.includes(s.course_code)
+                                ? 'text-rose-500 bg-rose-50 dark:bg-rose-500/20'
+                                : 'text-slate-400 dark:text-blue-200/60 hover:text-rose-500'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${savedCourses.includes(s.course_code) ? 'fill-current' : ''}`} />
+                          </button>
+                        )}
+                        {isAdmin && onDeleteSection && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSection(s.section_id)}
+                            title="حذف الدورة والشعبة"
+                            aria-label={`حذف الشعبة #${s.section_id}`}
+                            className="p-1.5 rounded-full text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/20 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
+
+                    {!isAdmin && onSubmitApproval && (() => {
+                      const hasPending = approvals.some(
+                        (a) =>
+                          a.student_code === selectedStudentCode &&
+                          a.section_id === s.section_id &&
+                          a.status === 'PENDING',
+                      );
+                      const isEnrolled = enrollments.some(
+                        (e) =>
+                          e.student_code === selectedStudentCode &&
+                          e.section_id === s.section_id,
+                      );
+                      if (isEnrolled) {
+                        return (
+                          <div className="w-full min-h-[38px] px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300/70 dark:border-emerald-400/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>معتمد ومسجل</span>
+                          </div>
+                        );
+                      }
+                      if (hasPending) {
+                        return (
+                          <div className="w-full min-h-[38px] px-3 py-1.5 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-300/70 dark:border-amber-400/30 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>تم الإرسال — بانتظار الإدارة</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          disabled={s.available_seats <= 0 || requestingSectionId === s.section_id}
+                          onClick={() => handleRequestSeat(s.section_id)}
+                          className="w-full min-h-[38px] px-4 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {s.available_seats <= 0
+                              ? 'لا توجد مقاعد'
+                              : requestingSectionId === s.section_id
+                              ? 'جاري إرسال الطلب...'
+                              : 'تقديم طلب تسجيل'}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               </article>
@@ -456,10 +594,10 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
 
       {/* Full Precision Table View */}
       {filtered.length > 0 && viewMode === 'table' && (
-        <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden shadow-sm">
+        <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs whitespace-nowrap">
-              <thead className="bg-blue-50/90 dark:bg-[#05143B]/90 text-slate-600 dark:text-blue-200 border-b border-blue-200/70 dark:border-blue-400/20">
+              <thead className="bg-[#DCEBFF] dark:bg-[#05143B]/90 text-slate-700 dark:text-blue-200 border-b border-blue-300/70 dark:border-blue-400/20">
                 <tr>
                   <th className="px-4 py-3.5 font-semibold">رقم الشعبة</th>
                   <th className="px-4 py-3.5 font-semibold">رمز الدورة</th>
@@ -476,11 +614,25 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                   <th className="px-4 py-3.5 font-semibold">القاعة / المنصة</th>
                   <th className="px-4 py-3.5 font-semibold">المتاح</th>
                   <th className="px-4 py-3.5 font-semibold">الإجمالي</th>
+                  <th className="px-4 py-3.5 font-semibold">إجراء</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-blue-100/80 dark:divide-blue-400/15 tabular-nums">
-                {filtered.map((s) => (
-                  <tr key={s.section_id} className="hover:bg-blue-50/60 dark:hover:bg-white/5 transition-colors">
+              <tbody className="divide-y divide-blue-200/70 dark:divide-blue-400/15 tabular-nums">
+                {filtered.map((s) => {
+                  const hasPending = approvals.some(
+                    (a) =>
+                      a.student_code === selectedStudentCode &&
+                      a.section_id === s.section_id &&
+                      a.status === 'PENDING',
+                  );
+                  const isEnrolled = enrollments.some(
+                    (e) =>
+                      e.student_code === selectedStudentCode &&
+                      e.section_id === s.section_id,
+                  );
+                  const isSaved = savedCourses.includes(s.course_code);
+                  return (
+                  <tr key={s.section_id} className="hover:bg-[#DCEBFF]/60 dark:hover:bg-white/5 transition-colors">
                     <td className="px-4 py-3 text-slate-500 dark:text-blue-200/70">#{s.section_id}</td>
                     <td className="px-4 py-3 font-mono font-bold text-[#1565FF] dark:text-[#60A5FA]">{s.course_code}</td>
                     <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{s.course_title}</td>
@@ -496,8 +648,53 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                     <td className="px-4 py-3 text-slate-600 dark:text-blue-100/80">{s.room}</td>
                     <td className="px-4 py-3 font-bold text-[#1565FF] dark:text-[#60A5FA]">{s.available_seats}</td>
                     <td className="px-4 py-3">{s.total_seats}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        {!isAdmin && onSubmitApproval && (
+                          isEnrolled ? (
+                            <span className="text-emerald-600 dark:text-emerald-300 font-bold">معتمد</span>
+                          ) : hasPending ? (
+                            <span className="text-amber-600 dark:text-amber-300 font-bold">بانتظار الإدارة</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={s.available_seats <= 0 || requestingSectionId === s.section_id}
+                              onClick={() => handleRequestSeat(s.section_id)}
+                              className="px-3 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] disabled:opacity-45 text-white font-semibold cursor-pointer"
+                            >
+                              {requestingSectionId === s.section_id ? 'جاري الإرسال...' : 'تقديم طلب'}
+                            </button>
+                          )
+                        )}
+                        {onToggleSaveCourse && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleSaveCourse(s.course_code)}
+                            title={isSaved ? 'حذف من المحفوظات' : 'حفظ الدورة'}
+                            className={`p-1.5 rounded-full cursor-pointer ${
+                              isSaved
+                                ? 'text-rose-500 bg-rose-50 dark:bg-rose-500/20'
+                                : 'text-slate-400 hover:text-rose-500'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                          </button>
+                        )}
+                        {isAdmin && onDeleteSection && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSection(s.section_id)}
+                            title="حذف الشعبة"
+                            className="p-1.5 rounded-full text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/20 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -507,7 +704,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
       {/* Capacity Chart View */}
       {filtered.length > 0 && viewMode === 'chart' && (
         <div className="space-y-4">
-          <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-5 shadow-sm">
+          <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-medium text-slate-500 dark:text-blue-200/75">
@@ -528,7 +725,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                   المقاعد المتاحة
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-blue-100 dark:bg-[#04112E] inline-block border border-blue-200 dark:border-blue-400/25" />
+                  <span className="w-3 h-3 rounded-full bg-[#CFE2FF] dark:bg-[#04112E] inline-block border border-blue-300 dark:border-blue-400/25" />
                   السعة الكلية
                 </span>
               </div>
@@ -549,9 +746,9 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                       <span className="text-[11px] font-bold text-slate-700 dark:text-white tabular-nums">
                         {item.available_seats}
                       </span>
-                      <div className="w-10 sm:w-12 h-28 rounded-2xl bg-blue-100/75 dark:bg-[#04112E] border border-blue-200/40 dark:border-blue-400/15 relative flex items-end p-1 overflow-hidden">
+                      <div className="w-10 sm:w-12 h-28 rounded-2xl bg-[#DCEBFF] dark:bg-[#04112E] border border-blue-300/60 dark:border-blue-400/15 relative flex items-end p-1 overflow-hidden">
                         <div
-                          className="absolute inset-x-1 bottom-1 rounded-xl bg-blue-200/60 dark:bg-blue-900/40"
+                          className="absolute inset-x-1 bottom-1 rounded-xl bg-[#B8D4FF] dark:bg-blue-900/40"
                           style={{ height: `${Math.max(10, totalPct)}%` }}
                         />
                         <div
@@ -573,7 +770,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
             </div>
           </div>
 
-          <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 space-y-3 shadow-sm tabular-nums">
+          <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 space-y-3 shadow-sm tabular-nums">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               تفاصيل سعة الشُعب التدريبية
             </h3>
@@ -586,7 +783,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({ sections, isAdmin, onAdd
                       <span className="font-mono font-bold text-[#1565FF] dark:text-[#60A5FA]">{item.course_code}</span> · {item.section_name}
                     </div>
                     <div className="md:col-span-8 flex items-center gap-3">
-                      <div className="flex-1 h-2.5 bg-blue-100/80 dark:bg-[#04112E] rounded-full overflow-hidden">
+                      <div className="flex-1 h-2.5 bg-[#CFE2FF] dark:bg-[#04112E] rounded-full overflow-hidden">
                         <div
                           className="h-full bg-gradient-to-r from-[#0E53D6] via-[#2B82FF] to-[#60A5FA] rounded-full"
                           style={{ width: `${availPct}%` }}

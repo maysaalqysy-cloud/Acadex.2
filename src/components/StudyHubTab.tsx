@@ -4,12 +4,14 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  Minus,
   Pause,
   Pencil,
   Play,
   Plus,
   RotateCcw,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -37,6 +39,26 @@ interface SubjectSummaryItem {
 
 const SESSIONS_STORAGE_KEY = 'acadex_study_sessions_v1';
 const SUMMARIES_STORAGE_KEY = 'acadex_subject_summaries_v1';
+const TIMER_SETTINGS_STORAGE_KEY = 'acadex_timer_settings_v1';
+
+interface TimerSettings {
+  focusMinutes: number;
+  breakMinutes: number;
+  totalRounds: number;
+  timerSubject: string;
+}
+
+const DEFAULT_TIMER_SETTINGS: TimerSettings = {
+  focusMinutes: 25,
+  breakMinutes: 5,
+  totalRounds: 4,
+  timerSubject: 'جلسة دراسة عامة',
+};
+
+function clampInt(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
 
 function playCompletionTone() {
   try {
@@ -71,13 +93,35 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
   const [activeSubView, setActiveSubView] = useState<'all' | 'timer' | 'summaries'>('all');
 
   // === Study Timer State ===
-  const focusMinutes = 25;
-  const breakMinutes = 5;
-  const totalRounds = 4;
+  const [timerSettings, setTimerSettings] = useState<TimerSettings>(() => {
+    try {
+      const raw = localStorage.getItem(TIMER_SETTINGS_STORAGE_KEY);
+      if (!raw) return DEFAULT_TIMER_SETTINGS;
+      const parsed = JSON.parse(raw) as Partial<TimerSettings>;
+      return {
+        focusMinutes: clampInt(Number(parsed.focusMinutes), 1, 120, DEFAULT_TIMER_SETTINGS.focusMinutes),
+        breakMinutes: clampInt(Number(parsed.breakMinutes), 1, 60, DEFAULT_TIMER_SETTINGS.breakMinutes),
+        totalRounds: clampInt(Number(parsed.totalRounds), 1, 12, DEFAULT_TIMER_SETTINGS.totalRounds),
+        timerSubject:
+          typeof parsed.timerSubject === 'string' && parsed.timerSubject.trim()
+            ? parsed.timerSubject
+            : DEFAULT_TIMER_SETTINGS.timerSubject,
+      };
+    } catch {
+      return DEFAULT_TIMER_SETTINGS;
+    }
+  });
+
+  const { focusMinutes, breakMinutes, totalRounds, timerSubject } = timerSettings;
   const [currentRound, setCurrentRound] = useState<number>(1);
   const [phase, setPhase] = useState<'focus' | 'break'>('focus');
-  const [secondsLeft, setSecondsLeft] = useState<number>(25 * 60);
+  const [secondsLeft, setSecondsLeft] = useState<number>(() => timerSettings.focusMinutes * 60);
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [editingClockField, setEditingClockField] = useState<'mins' | 'secs' | null>(null);
+  const [clockDraft, setClockDraft] = useState<string>('');
+  const [focusDraft, setFocusDraft] = useState<string | null>(null);
+  const [breakDraft, setBreakDraft] = useState<string | null>(null);
+  const [roundsDraft, setRoundsDraft] = useState<string | null>(null);
   const [sessions, setSessions] = useState<StudySessionLog[]>(() => {
     try {
       const raw = localStorage.getItem(SESSIONS_STORAGE_KEY);
@@ -89,6 +133,14 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
 
   const phaseDurationSeconds = (phase === 'focus' ? focusMinutes : breakMinutes) * 60;
   const completedRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TIMER_SETTINGS_STORAGE_KEY, JSON.stringify(timerSettings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [timerSettings]);
 
   useEffect(() => {
     try {
@@ -120,7 +172,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
         setSessions((prev) => [
           {
             id: `${Date.now()}`,
-            subject: 'جلسة دراسة',
+            subject: timerSubject || 'جلسة دراسة عامة',
             minutes: focusMinutes,
             completedAt: new Date().toLocaleTimeString('ar-JO', {
               hour: '2-digit',
@@ -146,17 +198,71 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
     } else if (secondsLeft > 0) {
       completedRef.current = false;
     }
-  }, [secondsLeft, phase, focusMinutes, breakMinutes, currentRound, totalRounds]);
+  }, [secondsLeft, phase, focusMinutes, breakMinutes, currentRound, totalRounds, timerSubject]);
+
+  const updateFocusMinutes = (nextValue: number, forceSync = false) => {
+    const clamped = clampInt(nextValue, 1, 120, focusMinutes);
+    setTimerSettings((prev) => ({ ...prev, focusMinutes: clamped }));
+    if ((!isRunning && phase === 'focus') || forceSync) {
+      setIsRunning(false);
+      setPhase('focus');
+      completedRef.current = false;
+      setSecondsLeft(clamped * 60);
+    }
+  };
+
+  const updateBreakMinutes = (nextValue: number) => {
+    const clamped = clampInt(nextValue, 1, 60, breakMinutes);
+    setTimerSettings((prev) => ({ ...prev, breakMinutes: clamped }));
+    if (!isRunning && phase === 'break') {
+      completedRef.current = false;
+      setSecondsLeft(clamped * 60);
+    }
+  };
+
+  const updateTotalRounds = (nextValue: number) => {
+    const clamped = clampInt(nextValue, 1, 12, totalRounds);
+    setTimerSettings((prev) => ({ ...prev, totalRounds: clamped }));
+    setCurrentRound((r) => Math.min(r, clamped));
+  };
+
+  const commitClockEdit = () => {
+    if (!editingClockField) return;
+    const currentMins = Math.floor(secondsLeft / 60);
+    const currentSecs = secondsLeft % 60;
+    if (editingClockField === 'mins') {
+      const parsed = clockDraft.trim() === '' ? currentMins : Number(clockDraft);
+      const nextMins = clampInt(parsed, currentSecs === 0 ? 1 : 0, 120, currentMins);
+      completedRef.current = false;
+      setSecondsLeft(Math.max(1, nextMins * 60 + currentSecs));
+      if (nextMins >= 1) {
+        if (phase === 'focus') {
+          setTimerSettings((prev) => ({ ...prev, focusMinutes: clampInt(nextMins, 1, 120, prev.focusMinutes) }));
+        } else {
+          setTimerSettings((prev) => ({ ...prev, breakMinutes: clampInt(nextMins, 1, 60, prev.breakMinutes) }));
+        }
+      }
+    } else {
+      const parsed = clockDraft.trim() === '' ? currentSecs : Number(clockDraft);
+      const nextSecs = clampInt(parsed, currentMins === 0 ? 1 : 0, 59, currentSecs);
+      completedRef.current = false;
+      setSecondsLeft(Math.max(1, currentMins * 60 + nextSecs));
+    }
+    setEditingClockField(null);
+    setClockDraft('');
+  };
 
   const resetTimer = () => {
     setIsRunning(false);
     setPhase('focus');
     setCurrentRound(1);
+    completedRef.current = false;
     setSecondsLeft(focusMinutes * 60);
   };
 
   const switchPhase = () => {
     setIsRunning(false);
+    completedRef.current = false;
     if (phase === 'focus') {
       setPhase('break');
       setSecondsLeft(breakMinutes * 60);
@@ -168,9 +274,10 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
 
   const minsDisplay = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secsDisplay = String(secondsLeft % 60).padStart(2, '0');
+  const effectiveDurationSeconds = Math.max(phaseDurationSeconds, secondsLeft);
   const progressRatio =
-    phaseDurationSeconds > 0
-      ? Math.max(0, Math.min(1, (phaseDurationSeconds - secondsLeft) / phaseDurationSeconds))
+    effectiveDurationSeconds > 0
+      ? Math.max(0, Math.min(1, (effectiveDurationSeconds - secondsLeft) / effectiveDurationSeconds))
       : 0;
   const ringRadius = 74;
   const ringCircumference = 2 * Math.PI * ringRadius;
@@ -340,7 +447,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
     <div className="space-y-6">
       {/* View Filter */}
       <div className="flex flex-wrap items-center justify-end gap-3 pb-3 border-b border-blue-200/60 dark:border-blue-400/20">
-        <div className="inline-flex items-center gap-1 bg-white/95 dark:bg-[#061847]/90 backdrop-blur-xl border border-blue-200/80 dark:border-blue-300/25 p-1 rounded-full shadow-xs">
+        <div className="inline-flex items-center gap-1 bg-[#D4E6FF] dark:bg-[#061847]/90 backdrop-blur-xl border border-blue-300/80 dark:border-blue-300/25 p-1 rounded-full shadow-xs">
           <button
             type="button"
             onClick={() => setActiveSubView((prev) => (prev === 'timer' ? 'all' : 'timer'))}
@@ -369,9 +476,9 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
       {/* 1. STUDY TIMER CLOCK */}
       {(activeSubView === 'all' || activeSubView === 'timer') && (
         <section className="rounded-3xl bg-gradient-to-b from-[#0A3594] via-[#072364] to-[#04143B] border border-blue-400/30 p-5 sm:p-6 text-white shadow-[0_22px_54px_-14px_rgba(3,16,56,0.8)]">
-          <div className={`grid grid-cols-1 gap-6 items-center ${sessions.length > 0 ? 'lg:grid-cols-12' : ''}`}>
-            {/* Circular Clock Face */}
-            <div className={`${sessions.length > 0 ? 'lg:col-span-5' : ''} flex flex-col items-center justify-center gap-4`}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Circular Clock Face & Transport Controls */}
+            <div className="lg:col-span-5 flex flex-col items-center justify-center gap-4">
               <div className="relative w-44 h-44 flex items-center justify-center">
                 <svg className="w-44 h-44 -rotate-90" viewBox="0 0 180 180">
                   <circle
@@ -399,32 +506,83 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   <span className="text-xs font-semibold text-blue-200">
                     {phase === 'focus' ? 'وقت التركيز' : 'استراحة قصيرة'}
                   </span>
-                  <div
-                    dir="ltr"
-                    className="text-4xl font-bold font-mono tabular-nums tracking-tight text-white mt-0.5"
-                  >
-                    {minsDisplay}:{secsDisplay}
-                  </div>
+                  {isRunning ? (
+                    <div
+                      dir="ltr"
+                      className="text-4xl font-bold font-mono tabular-nums tracking-tight text-white mt-0.5"
+                    >
+                      {minsDisplay}:{secsDisplay}
+                    </div>
+                  ) : (
+                    <div
+                      dir="ltr"
+                      className="flex items-center justify-center text-3xl sm:text-4xl font-bold font-mono tabular-nums tracking-tight text-white mt-0.5"
+                      title="انقر لتعديل الوقت"
+                    >
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="تعديل الدقائق"
+                        value={editingClockField === 'mins' ? clockDraft : minsDisplay}
+                        onFocus={() => {
+                          setEditingClockField('mins');
+                          setClockDraft(String(Math.floor(secondsLeft / 60)));
+                        }}
+                        onChange={(e) => setClockDraft(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                        onBlur={commitClockEdit}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-[3.1ch] bg-transparent text-center text-white border-b border-blue-300/35 hover:border-blue-300/75 focus:border-white focus:outline-none transition-colors"
+                      />
+                      <span className="mx-0.5 select-none">:</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="تعديل الثواني"
+                        value={editingClockField === 'secs' ? clockDraft : secsDisplay}
+                        onFocus={() => {
+                          setEditingClockField('secs');
+                          setClockDraft(String(secondsLeft % 60));
+                        }}
+                        onChange={(e) => setClockDraft(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                        onBlur={commitClockEdit}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-[2.4ch] bg-transparent text-center text-white border-b border-blue-300/35 hover:border-blue-300/75 focus:border-white focus:outline-none transition-colors"
+                      />
+                    </div>
+                  )}
                   <span className="text-[11px] text-blue-100/80 mt-1 tabular-nums">
                     الجولة {currentRound} من {totalRounds}
                   </span>
                 </div>
               </div>
 
-              {/* Clock Controls */}
-              <div className="flex items-center gap-2">
+              {/* Compact Clock Controls */}
+              <div className="flex items-center justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setIsRunning((r) => !r)}
-                  className="min-h-[42px] px-6 py-2 rounded-full bg-white text-[#062266] hover:bg-blue-50 text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer"
+                  onClick={() => {
+                    if (editingClockField) commitClockEdit();
+                    setIsRunning((r) => !r);
+                  }}
+                  title={isRunning ? 'إيقاف مؤقت' : 'ابدأ الدراسة'}
+                  aria-label={isRunning ? 'إيقاف مؤقت' : 'ابدأ الدراسة'}
+                  className="w-10 h-10 rounded-full bg-[#EEF5FF] text-[#062266] hover:bg-[#DCEBFF] flex items-center justify-center shadow-md cursor-pointer"
                 >
                   {isRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  <span>{isRunning ? 'إيقاف مؤقت' : 'ابدأ الدراسة'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={resetTimer}
                   title="إعادة ضبط"
+                  aria-label="إعادة ضبط"
                   className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 border border-blue-200/20 text-white flex items-center justify-center cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -433,6 +591,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   type="button"
                   onClick={switchPhase}
                   title="تبديل بين التركيز والاستراحة"
+                  aria-label="تبديل بين التركيز والاستراحة"
                   className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 border border-blue-200/20 text-white flex items-center justify-center cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4" />
@@ -440,13 +599,188 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
               </div>
             </div>
 
-            {/* Completed Sessions */}
-            {sessions.length > 0 && (
-              <div className="lg:col-span-7">
+            {/* Timer Customization & Completed Sessions */}
+            <div className="lg:col-span-7 space-y-4">
+              <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-blue-300/20 p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-4 h-4 text-blue-300" />
+                    <span>التحكم بإعدادات المؤقت</span>
+                  </div>
+                  <select
+                    value={timerSubject}
+                    onChange={(e) =>
+                      setTimerSettings((prev) => ({ ...prev, timerSubject: e.target.value }))
+                    }
+                    aria-label="مادة جلسة الدراسة"
+                    className="min-h-[34px] max-w-full px-3 py-1 rounded-full bg-[#05153E]/85 border border-blue-200/25 text-[11px] font-medium text-blue-100 focus:outline-none focus:border-blue-300"
+                  >
+                    <option value="جلسة دراسة عامة">جلسة دراسة عامة</option>
+                    {defaultSubjects.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {/* Focus Minutes Control */}
+                  <div className="rounded-2xl bg-[#05153E]/65 border border-blue-200/15 p-3 space-y-2">
+                    <span className="block text-[11px] font-medium text-blue-200/90">
+                      مدة التركيز (دقيقة)
+                    </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateFocusMinutes(focusMinutes - 5)}
+                        title="إنقاص 5 دقائق"
+                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={focusDraft !== null ? focusDraft : String(focusMinutes)}
+                        onFocus={() => setFocusDraft(String(focusMinutes))}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
+                          setFocusDraft(digits);
+                          if (digits !== '' && Number(digits) >= 1) {
+                            updateFocusMinutes(Number(digits));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (focusDraft !== null && focusDraft.trim() !== '') {
+                            updateFocusMinutes(Number(focusDraft));
+                          }
+                          setFocusDraft(null);
+                        }}
+                        aria-label="مدة التركيز بالدقائق"
+                        className="w-14 text-center bg-transparent text-base font-bold font-mono tabular-nums text-white border-b border-transparent focus:border-blue-300/60 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateFocusMinutes(focusMinutes + 5)}
+                        title="زيادة 5 دقائق"
+                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Break Minutes Control */}
+                  <div className="rounded-2xl bg-[#05153E]/65 border border-blue-200/15 p-3 space-y-2">
+                    <span className="block text-[11px] font-medium text-blue-200/90">
+                      مدة الاستراحة (دقيقة)
+                    </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateBreakMinutes(breakMinutes - 1)}
+                        title="إنقاص دقيقة"
+                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={breakDraft !== null ? breakDraft : String(breakMinutes)}
+                        onFocus={() => setBreakDraft(String(breakMinutes))}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                          setBreakDraft(digits);
+                          if (digits !== '' && Number(digits) >= 1) {
+                            updateBreakMinutes(Number(digits));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (breakDraft !== null && breakDraft.trim() !== '') {
+                            updateBreakMinutes(Number(breakDraft));
+                          }
+                          setBreakDraft(null);
+                        }}
+                        aria-label="مدة الاستراحة بالدقائق"
+                        className="w-14 text-center bg-transparent text-base font-bold font-mono tabular-nums text-white border-b border-transparent focus:border-blue-300/60 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateBreakMinutes(breakMinutes + 1)}
+                        title="زيادة دقيقة"
+                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Total Rounds Control */}
+                  <div className="rounded-2xl bg-[#05153E]/65 border border-blue-200/15 p-3 space-y-2">
+                    <span className="block text-[11px] font-medium text-blue-200/90">
+                      عدد الجولات
+                    </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateTotalRounds(totalRounds - 1)}
+                        title="تقليل الجولات"
+                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={roundsDraft !== null ? roundsDraft : String(totalRounds)}
+                        onFocus={() => setRoundsDraft(String(totalRounds))}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                          setRoundsDraft(digits);
+                          if (digits !== '' && Number(digits) >= 1) {
+                            updateTotalRounds(Number(digits));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (roundsDraft !== null && roundsDraft.trim() !== '') {
+                            updateTotalRounds(Number(roundsDraft));
+                          }
+                          setRoundsDraft(null);
+                        }}
+                        aria-label="عدد الجولات"
+                        className="w-14 text-center bg-transparent text-base font-bold font-mono tabular-nums text-white border-b border-transparent focus:border-blue-300/60 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateTotalRounds(totalRounds + 1)}
+                        title="زيادة الجولات"
+                        className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Completed Sessions */}
+              {sessions.length > 0 && (
                 <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-blue-300/20 px-4 py-3.5 space-y-2.5">
-                  <div className="text-xs font-semibold text-blue-100 flex items-center gap-1.5 tabular-nums">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>آخر الجلسات المكتملة ({sessions.length})</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-blue-100 flex items-center gap-1.5 tabular-nums">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                      <span>آخر الجلسات المكتملة ({sessions.length})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSessions([])}
+                      className="text-[11px] text-blue-200/80 hover:text-white flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>مسح السجل</span>
+                    </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {sessions.slice(0, 4).map((s) => (
@@ -459,8 +793,8 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     ))}
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -471,11 +805,11 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
           {/* Left/Start Form: Create or AI-Summarize Subject */}
           <form
             onSubmit={handleSaveSummary}
-            className="lg:col-span-5 rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-3.5 shadow-sm"
+            className="lg:col-span-5 rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-3.5 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-[#E5EFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center">
                   <BookMarked className="w-4 h-4" />
                 </div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -506,7 +840,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 <select
                   value={summarySubject}
                   onChange={(e) => setSummarySubject(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 >
                   {defaultSubjects.map((sub) => (
                     <option key={sub} value={sub}>
@@ -523,7 +857,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   value={customSummarySubject}
                   onChange={(e) => setCustomSummarySubject(e.target.value)}
                   placeholder="اكتب اسم المادة الجديدة..."
-                  className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 />
               )}
 
@@ -536,12 +870,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   value={unitTitle}
                   onChange={(e) => setUnitTitle(e.target.value)}
                   placeholder="مثال: الوحدة الثانية — التطبيع والعلاقات في SQL"
-                  className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 />
               </div>
 
               {/* Optional AI Auto-Summarizer Box */}
-              <div className="rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-blue-50/75 dark:bg-[#05143B]/80 p-3 space-y-2">
+              <div className="rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#DCEBFF]/80 dark:bg-[#05143B]/80 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[#1565FF] dark:text-[#60A5FA] flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5" />
@@ -561,7 +895,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   value={rawLectureNotes}
                   onChange={(e) => setRawLectureNotes(e.target.value)}
                   placeholder="ألصق هنا نص المحاضرة الطويل ليتم تلخيصه وتنظيمه..."
-                  className="w-full px-3 py-2 rounded-xl border border-blue-200/80 dark:border-blue-400/20 bg-white dark:bg-[#081C4D] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
+                  className="w-full px-3 py-2 rounded-xl border border-blue-300/80 dark:border-blue-400/20 bg-[#F5F9FF] dark:bg-[#081C4D] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 />
               </div>
 
@@ -574,7 +908,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   value={summaryText}
                   onChange={(e) => setSummaryText(e.target.value)}
                   placeholder="اكتب ملخصك المنظم للمادة أو الدرس هنا..."
-                  className="w-full px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF] leading-relaxed"
+                  className="w-full px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF] leading-relaxed"
                 />
               </div>
 
@@ -587,7 +921,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   value={keyPoints}
                   onChange={(e) => setKeyPoints(e.target.value)}
                   placeholder="• النقطة الأولى&#10;• النقطة الثانية"
-                  className="w-full px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF] leading-relaxed"
+                  className="w-full px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF] leading-relaxed"
                 />
               </div>
             </div>
@@ -615,7 +949,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
 
           {/* Right/End Column: Dedicated Subject Spaces List */}
           <div className="lg:col-span-7 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl px-4 py-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#1565FF] dark:text-[#60A5FA]" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
@@ -625,7 +959,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
               <select
                 value={filterSubject}
                 onChange={(e) => setFilterSubject(e.target.value)}
-                className="min-h-[36px] px-3 py-1 rounded-full border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-xs text-slate-700 dark:text-blue-100 focus:outline-none"
+                className="min-h-[36px] px-3 py-1 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-700 dark:text-blue-100 focus:outline-none"
               >
                 <option value="ALL">جميع المواد</option>
                 {availableSummarySubjects.map((sub) => (
@@ -637,12 +971,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
             </div>
 
             {filteredSummaries.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-white/85 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center space-y-2">
+              <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-[#E5F0FF]/90 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center space-y-2">
                 <BookMarked className="w-7 h-7 text-[#2B82FF] mx-auto opacity-80" />
                 <div className="text-sm font-semibold text-slate-800 dark:text-white">
                   لا توجد ملخصات محفوظة بعد لهذه المادة
                 </div>
-                <p className="text-xs text-slate-500 dark:text-blue-200/75">
+                <p className="text-xs text-slate-600 dark:text-blue-200/75">
                   اختر المادة من النموذج المجاور واكتب ملخصك أو استخدم التلخيص الذكي لحفظه هنا للرجوع إليه وقت المراجعة.
                 </p>
               </div>
@@ -651,7 +985,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 {filteredSummaries.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 space-y-3 shadow-sm"
+                    className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 space-y-3 shadow-sm"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -671,7 +1005,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                           type="button"
                           onClick={() => handleEditSummary(item)}
                           title="تعديل"
-                          className="w-8 h-8 rounded-full border border-blue-200/80 dark:border-blue-400/25 text-slate-600 dark:text-blue-100 hover:bg-blue-50 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                          className="w-8 h-8 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#DCEBFF]/60 dark:bg-transparent text-slate-600 dark:text-blue-100 hover:bg-[#C8DFFF] dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -687,7 +1021,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     </div>
 
                     {item.summaryText && (
-                      <p className="text-xs text-slate-700 dark:text-blue-100/90 whitespace-pre-wrap leading-relaxed bg-blue-50/60 dark:bg-[#05143B]/75 rounded-2xl p-3.5 border border-blue-100/80 dark:border-blue-400/15">
+                      <p className="text-xs text-slate-700 dark:text-blue-100/90 whitespace-pre-wrap leading-relaxed bg-[#E2EEFF] dark:bg-[#05143B]/75 rounded-2xl p-3.5 border border-blue-300/60 dark:border-blue-400/15">
                         {item.summaryText}
                       </p>
                     )}

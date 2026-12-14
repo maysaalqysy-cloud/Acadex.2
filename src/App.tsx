@@ -19,17 +19,36 @@ import { StudyHubTab } from './components/StudyHubTab';
 import { PreferencesModal } from './components/PreferencesModal';
 import { ApprovalsTab, SettingsTab, StudentsTab } from './components/AdminTabs';
 
+const SESSION_STORAGE_KEY = 'acadex_user_session_v1';
+
+function readStoredSession(): UserSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserSession;
+    if (parsed && parsed.username && (parsed.role === 'admin' || parsed.role === 'student')) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [isDark, setIsDark] = useState(true);
-  const [user, setUser] = useState<UserSession | null>(null);
+  const [user, setUser] = useState<UserSession | null>(() => readStoredSession());
   const [selectedGov, setSelectedGov] = useState('عمّان');
   const [studyMode, setStudyMode] = useState('مسائي');
   const [needCertificate, setNeedCertificate] = useState(true);
   const [needInstallment, setNeedInstallment] = useState(false);
   const [hasLaptop, setHasLaptop] = useState(true);
+  const [coursesViewMode, setCoursesViewMode] = useState<'grid' | 'table' | 'chart'>('grid');
+  const [coursesSavedOnly, setCoursesSavedOnly] = useState(false);
 
   const [appState, setAppState] = useState<AppStatePayload | null>(null);
   const [activeTab, setActiveTab] = useState<AppTabId>('hub');
+  const [selectedStudentCode, setSelectedStudentCode] = useState('STU-101');
   const [sendingChat, setSendingChat] = useState(false);
   const [sidebarNotice, setSidebarNotice] = useState('');
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -94,7 +113,29 @@ export default function App() {
     if (user) {
       fetchState(user, selectedGov);
     }
-  }, [user, selectedGov, fetchState]);
+  }, [user, selectedGov, activeTab, fetchState]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (activeTab !== 'approvals' && activeTab !== 'plan' && activeTab !== 'hub') return;
+    const timer = window.setInterval(() => {
+      fetchState(user, selectedGov);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [user, selectedGov, activeTab, fetchState]);
+
+  const updateSession = useCallback((nextUser: UserSession | null) => {
+    setUser(nextUser);
+    try {
+      if (nextUser) {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextUser));
+      } else {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   if (!user) {
     return (
@@ -102,7 +143,7 @@ export default function App() {
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
         onLoginSuccess={(loggedInUser) => {
-          setUser(loggedInUser);
+          updateSession(loggedInUser);
           setActiveTab('hub');
         }}
       />
@@ -111,14 +152,14 @@ export default function App() {
 
   if (!appState) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FBFF] dark:bg-[#0B286E] text-slate-600 dark:text-slate-200 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#E2EEFF] dark:bg-[#0B286E] text-slate-700 dark:text-slate-200 text-sm">
         جاري تحميل بيانات الأكاديمية...
       </div>
     );
   }
 
   const isAdmin = user.role === 'admin';
-  const { courses, sections, students, approvals, enrollments, settings, chatMessages } = appState;
+  const { courses, sections, students, approvals, enrollments, savedCourses = [], settings, chatMessages } = appState;
   const totalAvailableSeats = sections.reduce((sum, s) => sum + Number(s.available_seats || 0), 0);
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'PENDING').length;
 
@@ -259,6 +300,23 @@ export default function App() {
     return data;
   };
 
+  const handleSubmitApproval = async (payload: {
+    student_code: string;
+    section_id: number;
+    note?: string;
+  }) => {
+    const res = await fetch('/api/approvals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      await fetchState(user, selectedGov);
+    }
+    return data;
+  };
+
   const handleApprove = async (id: number) => {
     const res = await fetch(`/api/approvals/${id}/approve`, { method: 'POST' });
     const data = await res.json();
@@ -306,8 +364,62 @@ export default function App() {
     }
   };
 
+  const handleToggleSaveCourse = async (courseCode: string) => {
+    const cleanCode = courseCode.trim().toUpperCase();
+    const isSaved = savedCourses.includes(cleanCode);
+    const res = isSaved
+      ? await fetch(`/api/saved-courses/${encodeURIComponent(cleanCode)}?username=${encodeURIComponent(user.username)}`, {
+          method: 'DELETE',
+        })
+      : await fetch('/api/saved-courses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: user.username, course_code: cleanCode }),
+        });
+    const data = await res.json();
+    if (res.ok && data.ok && Array.isArray(data.savedCourses)) {
+      setAppState((prev) => (prev ? { ...prev, savedCourses: data.savedCourses } : prev));
+    }
+  };
+
+  const handleDeleteCourse = async (courseCode: string) => {
+    const res = await fetch(`/api/courses/${encodeURIComponent(courseCode)}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      await fetchState(user, selectedGov);
+    }
+    return data;
+  };
+
+  const handleDeleteSection = async (sectionId: number) => {
+    const res = await fetch(`/api/sections/${sectionId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      await fetchState(user, selectedGov);
+    }
+    return data;
+  };
+
+  const handleDeleteApproval = async (id: number) => {
+    const res = await fetch(`/api/approvals/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      await fetchState(user, selectedGov);
+    }
+    return data;
+  };
+
+  const handleDeleteEnrollment = async (id: number) => {
+    const res = await fetch(`/api/enrollments/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      await fetchState(user, selectedGov);
+    }
+    return data;
+  };
+
   const handleLogout = () => {
-    setUser(null);
+    updateSession(null);
     setAppState(null);
   };
 
@@ -341,7 +453,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-br from-[#F8FBFF] via-[#FFFFFF] to-[#F0F6FF] dark:bg-[radial-gradient(circle_at_top,#1B54D1_0%,#103896_48%,#0B286E_100%)] text-slate-900 dark:text-slate-100 pb-20">
+    <div className="min-h-screen flex flex-col bg-gradient-to-br from-[#DCEBFF] via-[#E8F2FF] to-[#D2E5FF] dark:bg-[radial-gradient(circle_at_top,#1B54D1_0%,#103896_48%,#0B286E_100%)] text-slate-900 dark:text-slate-100 pb-20">
       {/* Floating Glassmorphism Top Navigation Bar */}
       <header
         className={`sticky top-3 z-30 mx-auto mt-3 w-[calc(100%-2rem)] max-w-5xl h-12 px-4 sm:px-6 rounded-2xl border border-blue-400/25 bg-[#051842]/92 backdrop-blur-xl shadow-[0_12px_36px_-10px_rgba(11,75,214,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center justify-between gap-4 transition-all duration-300 ease-out ${
@@ -415,6 +527,9 @@ export default function App() {
           <OverviewHub
             isAdmin={isAdmin}
             courses={courses}
+            savedCourses={savedCourses}
+            onToggleSaveCourse={handleToggleSaveCourse}
+            onDeleteCourse={isAdmin ? handleDeleteCourse : undefined}
             counts={{
               courses: courses.length,
               sections: sections.length,
@@ -440,16 +555,38 @@ export default function App() {
         {activeTab === 'courses' && (
           <CoursesTab
             sections={sections}
+            students={students}
+            approvals={approvals}
+            enrollments={enrollments}
+            savedCourses={savedCourses}
+            onToggleSaveCourse={handleToggleSaveCourse}
+            viewMode={coursesViewMode}
+            savedOnly={coursesSavedOnly}
+            onResetSavedOnly={() => setCoursesSavedOnly(false)}
+            selectedStudentCode={selectedStudentCode}
+            onChangeStudentCode={setSelectedStudentCode}
             isAdmin={isAdmin}
             onAddCourse={handleAddCourse}
+            onDeleteSection={isAdmin ? handleDeleteSection : undefined}
+            onSubmitApproval={handleSubmitApproval}
+            onNavigate={setActiveTab}
           />
         )}
 
         {activeTab === 'plan' && (
           <PlanTab
+            courses={courses}
+            savedCourses={savedCourses}
+            onToggleSaveCourse={handleToggleSaveCourse}
             students={students}
+            sections={sections}
             approvals={approvals}
             enrollments={enrollments}
+            selectedStudentCode={selectedStudentCode}
+            onChangeStudentCode={setSelectedStudentCode}
+            onSubmitApproval={handleSubmitApproval}
+            onDeleteApproval={handleDeleteApproval}
+            onDeleteEnrollment={handleDeleteEnrollment}
           />
         )}
 
@@ -468,6 +605,8 @@ export default function App() {
             enrollments={enrollments}
             onApprove={handleApprove}
             onReject={handleReject}
+            onDeleteApproval={handleDeleteApproval}
+            onDeleteEnrollment={handleDeleteEnrollment}
           />
         )}
 
@@ -564,6 +703,16 @@ export default function App() {
       <PreferencesModal
         open={preferencesOpen}
         onClose={() => setPreferencesOpen(false)}
+        user={user}
+        onSwitchUser={(nextUser) => {
+          setUser(nextUser);
+          setActiveTab('hub');
+          setPreferencesOpen(false);
+        }}
+        onLogout={() => {
+          setPreferencesOpen(false);
+          handleLogout();
+        }}
         isAdmin={isAdmin}
         settings={settings}
         selectedGov={selectedGov}
@@ -578,6 +727,11 @@ export default function App() {
         onToggleLaptop={setHasLaptop}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
+        coursesViewMode={coursesViewMode}
+        onChangeCoursesViewMode={setCoursesViewMode}
+        coursesSavedOnly={coursesSavedOnly}
+        onToggleCoursesSavedOnly={() => setCoursesSavedOnly((prev) => !prev)}
+        savedCoursesCount={savedCourses.length}
         onUpdateAcademyName={handleUpdateAcademyName}
         onResetDb={handleResetDb}
         sidebarNotice={sidebarNotice}

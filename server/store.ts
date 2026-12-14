@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 export interface Course {
   course_id: number;
   code: string;
@@ -71,10 +74,17 @@ export interface ToolLogEntry {
   api_error?: string;
 }
 
+export interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   logs: ToolLogEntry[];
+  sources?: GroundingSource[];
+  searchQueries?: string[];
 }
 
 export interface MenuLabels {
@@ -157,12 +167,34 @@ function createInitialUsers(): Map<string, UserAccount> {
   return users;
 }
 
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const STORE_FILE = path.join(DATA_DIR, 'acadex-store.json');
+
+interface PersistedSnapshot {
+  courses?: Course[];
+  sections?: Section[];
+  students?: Student[];
+  approvals?: Approval[];
+  enrollments?: Enrollment[];
+  savedCourses?: Record<string, string[]>;
+  chatHistories?: Record<string, ChatMessage[]>;
+  userPasswords?: Record<string, string>;
+  nextIds?: {
+    course: number;
+    section: number;
+    approval: number;
+    enrollment: number;
+  };
+  settings?: AcademySettings;
+}
+
 export const store = {
   courses: createInitialCourses(),
   sections: createInitialSections(),
   students: createInitialStudents(),
   approvals: [] as Approval[],
   enrollments: [] as Enrollment[],
+  savedCourses: {} as Record<string, string[]>,
   users: createInitialUsers(),
   chatHistories: new Map<string, ChatMessage[]>(),
   resetCodes: new Map<string, { code: string; username: string }>(),
@@ -179,12 +211,101 @@ export const store = {
   } as AcademySettings,
 };
 
+export function saveStore(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const chatObj: Record<string, ChatMessage[]> = {};
+    for (const [k, v] of store.chatHistories.entries()) {
+      chatObj[k] = v;
+    }
+    const userPasswords: Record<string, string> = {};
+    for (const [k, u] of store.users.entries()) {
+      userPasswords[k] = u.password;
+    }
+    const snapshot: PersistedSnapshot = {
+      courses: store.courses,
+      sections: store.sections,
+      students: store.students,
+      approvals: store.approvals,
+      enrollments: store.enrollments,
+      savedCourses: store.savedCourses,
+      chatHistories: chatObj,
+      userPasswords,
+      nextIds: store.nextIds,
+      settings: store.settings,
+    };
+    const tmpFile = `${STORE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(snapshot, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, STORE_FILE);
+  } catch (err) {
+    console.error('Failed to persist store:', err);
+  }
+}
+
+function loadStore(): void {
+  try {
+    if (!fs.existsSync(STORE_FILE)) {
+      saveStore();
+      return;
+    }
+    const raw = fs.readFileSync(STORE_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as PersistedSnapshot;
+    if (Array.isArray(parsed.courses)) store.courses = parsed.courses;
+    if (Array.isArray(parsed.sections)) store.sections = parsed.sections;
+    if (Array.isArray(parsed.students)) store.students = parsed.students;
+    if (Array.isArray(parsed.approvals)) store.approvals = parsed.approvals;
+    if (Array.isArray(parsed.enrollments)) store.enrollments = parsed.enrollments;
+    if (parsed.savedCourses && typeof parsed.savedCourses === 'object') {
+      store.savedCourses = parsed.savedCourses;
+    }
+    if (parsed.chatHistories && typeof parsed.chatHistories === 'object') {
+      store.chatHistories.clear();
+      for (const [k, v] of Object.entries(parsed.chatHistories)) {
+        if (Array.isArray(v)) store.chatHistories.set(k, v);
+      }
+    }
+    if (parsed.userPasswords && typeof parsed.userPasswords === 'object') {
+      for (const [username, pw] of Object.entries(parsed.userPasswords)) {
+        const account = store.users.get(username);
+        if (account && typeof pw === 'string' && pw) {
+          account.password = pw;
+        }
+      }
+    }
+    if (parsed.nextIds) {
+      store.nextIds = {
+        course: Number(parsed.nextIds.course ?? 9),
+        section: Number(parsed.nextIds.section ?? 9),
+        approval: Number(parsed.nextIds.approval ?? 1),
+        enrollment: Number(parsed.nextIds.enrollment ?? 1),
+      };
+    }
+    if (parsed.settings) {
+      store.settings = {
+        academy_name: parsed.settings.academy_name || store.settings.academy_name,
+        academy_policy: parsed.settings.academy_policy || store.settings.academy_policy,
+        menu_labels: {
+          ...DEFAULT_MENU_LABELS,
+          ...(parsed.settings.menu_labels || {}),
+        },
+      };
+    }
+  } catch (err) {
+    console.error('Failed to load persisted store:', err);
+  }
+}
+
+loadStore();
+
 export function resetStore(): void {
   store.courses = createInitialCourses();
   store.sections = createInitialSections();
   store.students = createInitialStudents();
   store.approvals = [];
   store.enrollments = [];
+  store.savedCourses = {};
   store.chatHistories.clear();
   store.nextIds = {
     course: 9,
@@ -192,6 +313,7 @@ export function resetStore(): void {
     approval: 1,
     enrollment: 1,
   };
+  saveStore();
 }
 
 export function getOrCreateUserChat(username: string, _role: 'admin' | 'student', _gov: string): ChatMessage[] {
@@ -207,5 +329,6 @@ export function getOrCreateUserChat(username: string, _role: 'admin' | 'student'
     },
   ];
   store.chatHistories.set(username, initial);
+  saveStore();
   return initial;
 }

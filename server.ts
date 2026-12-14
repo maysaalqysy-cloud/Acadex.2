@@ -2,8 +2,8 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { store, resetStore, getOrCreateUserChat } from './server/store.ts';
-import { approveAndExecuteSafe, generateEnrollmentPdfBuffer } from './server/tools.ts';
+import { store, saveStore, resetStore, getOrCreateUserChat } from './server/store.ts';
+import { approveAndExecuteSafe, createApprovalRequest, generateEnrollmentPdfBuffer } from './server/tools.ts';
 import { runAcadexAgent, runAcadexAgentStream, summarizeSubjectNotes } from './server/agent.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -88,6 +88,7 @@ app.post('/api/auth/reset-password', (req, res) => {
   const account = store.users.get(saved.username);
   if (account) {
     account.password = cleanNew;
+    saveStore();
   }
   store.resetCodes.delete(cleanEmail);
   res.json({ ok: true, message: 'تم تحديث كلمة المرور بنجاح.' });
@@ -125,6 +126,7 @@ app.get('/api/state', (req, res) => {
     .sort((a, b) => a.course_code.localeCompare(b.course_code) || a.section_id - b.section_id);
 
   const chatMessages = username ? getOrCreateUserChat(username, role, gov) : [];
+  const savedCourses = username ? store.savedCourses[username] || [] : [];
 
   res.json({
     courses: store.courses,
@@ -132,6 +134,7 @@ app.get('/api/state', (req, res) => {
     students: store.students,
     approvals: store.approvals,
     enrollments: store.enrollments,
+    savedCourses,
     settings: store.settings,
     chatMessages,
   });
@@ -166,12 +169,17 @@ app.post('/api/chat', async (req, res) => {
     role: 'assistant',
     content: agentResult.reply,
     logs: agentResult.tool_logs,
+    sources: agentResult.sources,
+    searchQueries: agentResult.searchQueries,
   });
+  saveStore();
 
   res.json({
     ok: !agentResult.error,
     reply: agentResult.reply,
     logs: agentResult.tool_logs,
+    sources: agentResult.sources,
+    searchQueries: agentResult.searchQueries,
     chatMessages: history,
   });
 });
@@ -215,7 +223,10 @@ app.post('/api/chat/stream', async (req, res) => {
     role: 'assistant',
     content: agentResult.reply,
     logs: agentResult.tool_logs,
+    sources: agentResult.sources,
+    searchQueries: agentResult.searchQueries,
   });
+  saveStore();
 
   res.write(
     `data: ${JSON.stringify({
@@ -239,6 +250,7 @@ app.post('/api/chat/clear', (req, res) => {
   }
   store.chatHistories.delete(cleanUser);
   const chatMessages = getOrCreateUserChat(cleanUser, userRole, branch);
+  saveStore();
   res.json({ ok: true, chatMessages });
 });
 
@@ -315,8 +327,98 @@ app.post('/api/courses', (req, res) => {
     instructor: String(instructor || 'مجهول').trim() || 'مجهول',
     training_mode: String(training_mode || 'حضوري'),
   });
+  saveStore();
 
   res.json({ ok: true, message: 'تمت إضافة الدورة والشعبة بنجاح.' });
+});
+
+// Save / Unsave course per user (persisted until deleted by user)
+app.post('/api/saved-courses', (req, res) => {
+  const { username, course_code } = req.body || {};
+  const cleanUser = String(username || '').trim();
+  const cleanCode = String(course_code || '').trim().toUpperCase();
+  if (!cleanUser || !cleanCode) {
+    res.status(400).json({ ok: false, error: 'بيانات غير مكتملة.' });
+    return;
+  }
+  const existing = store.savedCourses[cleanUser] || [];
+  if (!existing.includes(cleanCode)) {
+    store.savedCourses[cleanUser] = [cleanCode, ...existing];
+    saveStore();
+  }
+  res.json({ ok: true, savedCourses: store.savedCourses[cleanUser] });
+});
+
+app.delete('/api/saved-courses/:code', (req, res) => {
+  const cleanCode = String(req.params.code || '').trim().toUpperCase();
+  const cleanUser = String(req.query.username || req.body?.username || '').trim();
+  if (!cleanUser || !cleanCode) {
+    res.status(400).json({ ok: false, error: 'بيانات غير مكتملة.' });
+    return;
+  }
+  const existing = store.savedCourses[cleanUser] || [];
+  store.savedCourses[cleanUser] = existing.filter((c) => c !== cleanCode);
+  saveStore();
+  res.json({ ok: true, savedCourses: store.savedCourses[cleanUser] });
+});
+
+// Admin Delete Course (and its sections)
+app.delete('/api/courses/:code', (req, res) => {
+  const cleanCode = String(req.params.code || '').trim().toUpperCase();
+  const courseIdx = store.courses.findIndex((c) => c.code === cleanCode);
+  if (courseIdx === -1) {
+    res.status(404).json({ ok: false, error: 'الدورة غير موجودة.' });
+    return;
+  }
+
+  const removedSectionIds = new Set(
+    store.sections.filter((s) => s.course_code === cleanCode).map((s) => s.section_id),
+  );
+  store.courses.splice(courseIdx, 1);
+  store.sections = store.sections.filter((s) => s.course_code !== cleanCode);
+  store.approvals = store.approvals.filter((a) => !removedSectionIds.has(a.section_id));
+  store.enrollments = store.enrollments.filter((e) => !removedSectionIds.has(e.section_id));
+  for (const stu of store.students) {
+    if (stu.enrolled_section_id !== null && removedSectionIds.has(stu.enrolled_section_id)) {
+      stu.enrolled_section_id = null;
+    }
+  }
+  for (const uname of Object.keys(store.savedCourses)) {
+    store.savedCourses[uname] = (store.savedCourses[uname] || []).filter((c) => c !== cleanCode);
+  }
+
+  saveStore();
+  res.json({ ok: true, message: `تم حذف الدورة ${cleanCode} بنجاح.` });
+});
+
+// Admin Delete Section (removes parent course too if no sections remain)
+app.delete('/api/sections/:sectionId', (req, res) => {
+  const secId = Number(req.params.sectionId);
+  const sec = store.sections.find((s) => s.section_id === secId);
+  if (!sec) {
+    res.status(404).json({ ok: false, error: 'الشعبة غير موجودة.' });
+    return;
+  }
+
+  store.sections = store.sections.filter((s) => s.section_id !== secId);
+  store.approvals = store.approvals.filter((a) => a.section_id !== secId);
+  store.enrollments = store.enrollments.filter((e) => e.section_id !== secId);
+  for (const stu of store.students) {
+    if (stu.enrolled_section_id === secId) {
+      stu.enrolled_section_id = null;
+    }
+  }
+
+  const remainingForCourse = store.sections.some((s) => s.course_code === sec.course_code);
+  if (!remainingForCourse) {
+    store.courses = store.courses.filter((c) => c.code !== sec.course_code);
+    for (const uname of Object.keys(store.savedCourses)) {
+      store.savedCourses[uname] = (store.savedCourses[uname] || []).filter((c) => c !== sec.course_code);
+    }
+  }
+
+  saveStore();
+  res.json({ ok: true, message: `تم حذف الشعبة #${secId} بنجاح.` });
 });
 
 // Admin Student Update
@@ -334,8 +436,52 @@ app.put('/api/students/:code', (req, res) => {
   if (course_goal !== undefined) student.course_goal = String(course_goal);
   if (payment_status !== undefined) student.payment_status = String(payment_status);
   if (attendance_rate !== undefined) student.attendance_rate = Number(attendance_rate);
+  saveStore();
 
   res.json({ ok: true, message: 'تم تحديث بيانات المتدرب.' });
+});
+
+// Student Direct Approval Request & Admin Approvals
+app.post('/api/approvals', (req, res) => {
+  const { student_code, section_id, note } = req.body || {};
+  const cleanCode = String(student_code || '').trim().toUpperCase();
+  const secId = Number(section_id);
+
+  if (!cleanCode || !Number.isFinite(secId)) {
+    res.status(400).json({ ok: false, error: 'حدد كود المتدرب والشعبة المطلوبة.' });
+    return;
+  }
+
+  const sec = store.sections.find((s) => s.section_id === secId);
+  const course = sec ? store.courses.find((c) => c.code === sec.course_code) : undefined;
+  if (!sec || !course) {
+    res.status(404).json({ ok: false, error: 'الشعبة المطلوبة غير موجودة.' });
+    return;
+  }
+  if (sec.available_seats <= 0) {
+    res.status(400).json({ ok: false, error: 'لا توجد مقاعد شاغرة متبقية في هذه الشعبة.' });
+    return;
+  }
+
+  const duplicatePending = store.approvals.find(
+    (a) => a.student_code === cleanCode && a.section_id === secId && a.status === 'PENDING',
+  );
+  if (duplicatePending) {
+    res.status(400).json({
+      ok: false,
+      error: `يوجد طلب معلق بالفعل (#${duplicatePending.approval_id}) لهذا المتدرب في نفس الشعبة.`,
+    });
+    return;
+  }
+
+  const cleanNote = String(note || '').trim();
+  const summary = `طلب تسجيل ${cleanCode} في ${course.code} - ${course.title} (${sec.section_name})${cleanNote ? ` | ملاحظة: ${cleanNote}` : ''}`;
+  const created = createApprovalRequest('ENROLLMENT', cleanCode, secId, course.fee_jod, summary);
+  res.json({
+    ok: true,
+    approval_id: created.approval_id,
+    message: `تم إرسال طلب التسجيل #${created.approval_id} إلى الإدارة بنجاح.`,
+  });
 });
 
 // Admin Approvals & Receipts
@@ -357,7 +503,41 @@ app.post('/api/approvals/:id/reject', (req, res) => {
     return;
   }
   appr.status = 'REJECTED';
+  saveStore();
   res.json({ ok: true, message: 'تم رفض الطلب.' });
+});
+
+app.delete('/api/approvals/:id', (req, res) => {
+  const approvalId = Number(req.params.id);
+  const idx = store.approvals.findIndex((a) => a.approval_id === approvalId);
+  if (idx === -1) {
+    res.status(404).json({ ok: false, error: 'الطلب غير موجود.' });
+    return;
+  }
+  store.approvals.splice(idx, 1);
+  saveStore();
+  res.json({ ok: true, message: `تم حذف الطلب #${approvalId}.` });
+});
+
+app.delete('/api/enrollments/:id', (req, res) => {
+  const enrollmentId = Number(req.params.id);
+  const idx = store.enrollments.findIndex((e) => e.enrollment_id === enrollmentId);
+  if (idx === -1) {
+    res.status(404).json({ ok: false, error: 'التسجيل غير موجود.' });
+    return;
+  }
+  const [removed] = store.enrollments.splice(idx, 1);
+  const sec = store.sections.find((s) => s.section_id === removed.section_id);
+  if (sec && sec.available_seats < sec.total_seats) {
+    sec.available_seats += 1;
+  }
+  const stu = store.students.find((s) => s.student_code === removed.student_code);
+  if (stu && stu.enrolled_section_id === removed.section_id) {
+    const nextEnr = store.enrollments.find((e) => e.student_code === removed.student_code);
+    stu.enrolled_section_id = nextEnr ? nextEnr.section_id : null;
+  }
+  saveStore();
+  res.json({ ok: true, message: `تم حذف التسجيل #${enrollmentId} بنجاح.` });
 });
 
 app.get('/api/receipts/:enrollmentId/pdf', async (req, res) => {
@@ -397,6 +577,7 @@ app.put('/api/settings', (req, res) => {
       ...menu_labels,
     };
   }
+  saveStore();
   res.json({ ok: true, settings: store.settings });
 });
 

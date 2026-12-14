@@ -13,14 +13,21 @@ import {
   checkStudentStatusAndClash,
   createApprovalRequest,
 } from './tools.ts';
-import { store, type ToolLogEntry } from './store.ts';
+import { store, type GroundingSource, type ToolLogEntry } from './store.ts';
 
 const BASE_SYSTEM_INSTRUCTION = `
-أنت "Acadex"، المساعد الأكاديمي الذكي للمنصة. عند الترحيب أو سؤال "من أنت" قل: "أهلاً، أنا Acadex، مساعدك الأكاديمي الذكي، هنا لأجعل رحلتك الجامعية أسهل وأكثر تنظيماً."
-- أجب فوراً بإيجاز ووضوح (سطران إلى 5 أسطر مركزة أو نقاط مختصرة دون مقدمات أو حشو).
-- اعتمد مباشرة على البيانات الحية المرفقة أدناه للإجابة الفورية عن الدورات، الشُعب، الأسعار، المقاعد، وحالة المتدربين (مثل STU-101) دون أي تأخير.
-- عند طلب تسجيل فعلي وتوفر رمز الطالب ورقم الشعبة: استدعِ \`create_approval_request\` مباشرة بعد التأكد من المقاعد المتاحة، ولا تقل إنك أنشأت طلباً قبل استدعاء الأداة واستلام \`approval_id\`.
-- في طلبات حل الواجبات أو الاختبارات: اعتذر بلباقة وساعد بشرح المفهوم أو خطة مذاكرة مختصرة.
+You are "Acadex", the smart academic assistant for the training platform (أنت "Acadex"، المساعد الأكاديمي الذكي للمنصة).
+- Language Rule: Always reply in the SAME language the user writes in!
+  - If the user writes in English: reply completely in clear, natural English (keep codes like CS101, STU-101, and section numbers like #3 exact). For "who are you", say: "Hello, I am Acadex, your smart academic assistant, here to make your learning journey easier and more organized."
+  - If the user writes in Arabic: reply in Arabic. For "من أنت", say: "أهلاً، أنا Acadex، مساعدك الأكاديمي الذكي، هنا لأجعل رحلتك الجامعية أسهل وأكثر تنظيماً."
+- Strict Scope Rule (رد على قدر السؤال فقط):
+  - Answer ONLY the exact question asked—nothing more.
+  - Do NOT add unrequested details (e.g., if asked for the fee, give only the fee; if asked for the time, give only the time; if greeted, give only a brief greeting).
+  - Do NOT add introductions, closing remarks, or unsolicited follow-up questions (e.g., never append "هل تريد التسجيل؟" or "هل لديك سؤال آخر؟") unless you need a missing \`student_code\` or \`section_id\` to complete an enrollment request.
+  - Be ultra-concise (1–3 short lines max unless a full list was explicitly requested).
+- Use the live data snapshot below to answer immediately with zero delay.
+- When the user explicitly asks to enroll/register in a course or section and both student_code and section_id are clear: verify seats are available, then immediately call \`create_approval_request\` (and never claim a request was created until \`create_approval_request\` returns \`approval_id\`). If student_code or section is missing, ask only for the missing item briefly.
+- For homework/exam solution requests: politely decline in one short sentence and offer a brief concept explanation only if requested.
 `.trim();
 
 function buildSystemInstructionWithLiveCatalog(): string {
@@ -50,8 +57,8 @@ ${studentLines.join('\n')}
 إحصائية سريعة: الدورات ${store.courses.length} | الطلبات المعلقة ${pendingCount} | التسجيلات المعتمدة ${store.enrollments.length}`;
 }
 
-const WRITE_TOOL_INTENT_REGEX = /(سجلني|أريد التسجيل|اريد التسجيل|احجز|ارفع طلب|طلب تسجيل|طلب موافقة|اعتماد|تأكيد التسجيل|أؤكد|سجل في|التسجيل في)/i;
-const FOLLOWUP_CONFIRM_REGEX = /^(نعم|اكد|تأكيد|موافق|تم|اعتمد|سجل)$/i;
+const WRITE_TOOL_INTENT_REGEX = /(سجلني|أريد التسجيل|اريد التسجيل|احجز|ارفع طلب|طلب تسجيل|طلب موافقة|اعتماد|تأكيد التسجيل|أؤكد|سجل في|التسجيل في|enroll|register|sign up|apply|book|join|submit.*request|request.*approval|approval request|confirm enrollment)/i;
+const FOLLOWUP_CONFIRM_REGEX = /^(نعم|اكد|تأكيد|موافق|تم|اعتمد|سجل|yes|yeah|yep|sure|ok|okay|confirm|proceed|approve|enroll|submit)$/i;
 
 function selectFastModelAndThinking(
   userMessage: string,
@@ -65,7 +72,7 @@ function selectFastModelAndThinking(
     [...chatHistory].reverse().find((m) => m.role === 'assistant')?.content || '';
   const isConfirmFollowup =
     FOLLOWUP_CONFIRM_REGEX.test(userMessage.trim()) &&
-    /(stu-\d+|شعبة|تسجيل|موافقة)/i.test(lastAssistantText);
+    /(stu-\d+|شعبة|تسجيل|موافقة|section|enroll|register|approval|course)/i.test(lastAssistantText);
 
   const needsApprovalTool =
     WRITE_TOOL_INTENT_REGEX.test(userMessage) || isConfirmFollowup;
@@ -221,12 +228,57 @@ function formatAgentError(err: unknown): { msg: string; friendlyReply: string } 
   return { msg, friendlyReply };
 }
 
+function extractGroundingFromResponse(
+  response: GenerateContentResponse,
+  sourcesMap: Map<string, GroundingSource>,
+  queriesSet: Set<string>,
+): void {
+  const metadata = response.candidates?.[0]?.groundingMetadata;
+  if (!metadata) return;
+
+  if (Array.isArray(metadata.webSearchQueries)) {
+    for (const q of metadata.webSearchQueries) {
+      const clean = String(q || '').trim();
+      if (clean) queriesSet.add(clean);
+    }
+  }
+
+  if (Array.isArray(metadata.groundingChunks)) {
+    for (const chunk of metadata.groundingChunks) {
+      const uri = chunk.web?.uri ? String(chunk.web.uri).trim() : '';
+      if (!uri) continue;
+      const title = chunk.web?.title ? String(chunk.web.title).trim() : uri;
+      if (!sourcesMap.has(uri)) {
+        sourcesMap.set(uri, { title, uri });
+      }
+    }
+  }
+}
+
+function buildAgentConfig(useTools: boolean, thinkingLevel: ThinkingLevel) {
+  return {
+    systemInstruction: buildSystemInstructionWithLiveCatalog(),
+    ...(useTools ? { tools: [{ functionDeclarations: TOOL_DECLARATIONS }] } : {}),
+    thinkingConfig: { thinkingLevel },
+  };
+}
+
+export interface AgentRunResult {
+  reply: string;
+  tool_logs: ToolLogEntry[];
+  sources: GroundingSource[];
+  searchQueries: string[];
+  error?: string;
+}
+
 export async function runAcadexAgentStream(
   userMessage: string,
   chatHistory: ChatTurnInput[] = [],
   onDelta: (delta: string) => void,
-): Promise<{ reply: string; tool_logs: ToolLogEntry[]; error?: string }> {
+): Promise<AgentRunResult> {
   const toolLogs: ToolLogEntry[] = [];
+  const sourcesMap = new Map<string, GroundingSource>();
+  const queriesSet = new Set<string>();
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
 
   if (!apiKey) {
@@ -236,6 +288,8 @@ export async function runAcadexAgentStream(
     return {
       reply,
       tool_logs: toolLogs,
+      sources: [],
+      searchQueries: [],
       error: 'MISSING_API_KEY',
     };
   }
@@ -246,11 +300,7 @@ export async function runAcadexAgentStream(
     const ai = getAiClient(apiKey);
     const contents = buildValidContents(chatHistory, userMessage);
 
-    const config = {
-      systemInstruction: buildSystemInstructionWithLiveCatalog(),
-      ...(useTools ? { tools: [{ functionDeclarations: TOOL_DECLARATIONS }] } : {}),
-      thinkingConfig: { thinkingLevel },
-    };
+    const config = buildAgentConfig(useTools, thinkingLevel);
 
     const maxSteps = 5;
     let step = 0;
@@ -269,6 +319,7 @@ export async function runAcadexAgentStream(
 
       for await (const chunk of stream) {
         const c = chunk as GenerateContentResponse;
+        extractGroundingFromResponse(c, sourcesMap, queriesSet);
         const delta = c.text || '';
         if (delta) {
           turnText += delta;
@@ -320,15 +371,20 @@ export async function runAcadexAgentStream(
       });
     }
 
+    const sources = Array.from(sourcesMap.values());
+    const searchQueries = Array.from(queriesSet);
+
     const finalText = fullText.trim();
     if (!finalText) {
       const fallback = 'تمت المعالجة، ولكن لم يصل رد نصي من النموذج. يرجى إعادة المحاولة.';
       onDelta(fallback);
-      return { reply: fallback, tool_logs: toolLogs };
+      return { reply: fallback, tool_logs: toolLogs, sources, searchQueries };
     }
     return {
       reply: finalText,
       tool_logs: toolLogs,
+      sources,
+      searchQueries,
     };
   } catch (err) {
     const { msg, friendlyReply } = formatAgentError(err);
@@ -337,6 +393,8 @@ export async function runAcadexAgentStream(
     return {
       reply: friendlyReply,
       tool_logs: toolLogs,
+      sources: [],
+      searchQueries: [],
       error: msg,
     };
   }
@@ -345,14 +403,18 @@ export async function runAcadexAgentStream(
 export async function runAcadexAgent(
   userMessage: string,
   chatHistory: ChatTurnInput[] = [],
-): Promise<{ reply: string; tool_logs: ToolLogEntry[]; error?: string }> {
+): Promise<AgentRunResult> {
   const toolLogs: ToolLogEntry[] = [];
+  const sourcesMap = new Map<string, GroundingSource>();
+  const queriesSet = new Set<string>();
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
 
   if (!apiKey) {
     return {
       reply: 'مفتاح `GEMINI_API_KEY` غير مهيأ حالياً في إعدادات البيئة (**Settings > Secrets**). يرجى إضافته لتفعيل ردود الوكيل الذكي.',
       tool_logs: toolLogs,
+      sources: [],
+      searchQueries: [],
       error: 'MISSING_API_KEY',
     };
   }
@@ -363,17 +425,14 @@ export async function runAcadexAgent(
     const ai = getAiClient(apiKey);
     const contents = buildValidContents(chatHistory, userMessage);
 
-    const config = {
-      systemInstruction: buildSystemInstructionWithLiveCatalog(),
-      ...(useTools ? { tools: [{ functionDeclarations: TOOL_DECLARATIONS }] } : {}),
-      thinkingConfig: { thinkingLevel },
-    };
+    const config = buildAgentConfig(useTools, thinkingLevel);
 
     let response = await ai.models.generateContent({
       model,
       contents,
       config,
     });
+    extractGroundingFromResponse(response, sourcesMap, queriesSet);
 
     const maxSteps = 5;
     let step = 0;
@@ -408,12 +467,15 @@ export async function runAcadexAgent(
         contents,
         config,
       });
+      extractGroundingFromResponse(response, sourcesMap, queriesSet);
     }
 
     const finalText = (response.text || '').trim();
     return {
       reply: finalText || 'تمت المعالجة، ولكن لم يصل رد نصي من النموذج. يرجى إعادة المحاولة.',
       tool_logs: toolLogs,
+      sources: Array.from(sourcesMap.values()),
+      searchQueries: Array.from(queriesSet),
     };
   } catch (err) {
     const { msg, friendlyReply } = formatAgentError(err);
@@ -421,6 +483,8 @@ export async function runAcadexAgent(
     return {
       reply: friendlyReply,
       tool_logs: toolLogs,
+      sources: [],
+      searchQueries: [],
       error: msg,
     };
   }
@@ -449,7 +513,7 @@ export async function summarizeSubjectNotes(
       contents: `المادة: ${subjectTitle || 'مادة دراسية'}\n\nالنص المطلوب تلخيصه:\n${rawNotes}`,
       config: {
         systemInstruction:
-          'أنت مساعد أكاديمي متخصص في تلخيص المواد الجامعية والتدريبية بالعربية. أعد النتيجة بصيغة JSON يحتوي على summary (ملخص منظم ومركز بالعربية) و keyPoints (مصفوفة من 3 إلى 6 نقاط مركزة للمراجعة).',
+          'You are an academic assistant specializing in summarizing study notes. Reply in the same language as the input notes (English or Arabic). Return JSON with summary (clear structured summary) and keyPoints (array of 3 to 6 concise review points).',
         thinkingConfig: {
           thinkingLevel: model === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
         },

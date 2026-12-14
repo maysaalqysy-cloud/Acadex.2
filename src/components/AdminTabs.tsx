@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Settings,
   SlidersHorizontal,
+  Trash2,
   UserCheck,
   Users,
   X,
@@ -114,10 +115,10 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
       </section>
 
       {/* Sapphire Glass Students Data Table */}
-      <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden shadow-sm">
+      <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-right text-xs whitespace-nowrap">
-            <thead className="bg-blue-50/90 dark:bg-[#05143B]/90 text-slate-600 dark:text-blue-200 border-b border-blue-200/70 dark:border-blue-400/20">
+            <thead className="bg-[#DCEBFF] dark:bg-[#05143B]/90 text-slate-700 dark:text-blue-200 border-b border-blue-300/70 dark:border-blue-400/20">
               <tr>
                 <th className="px-4 py-3.5 font-semibold">الكود</th>
                 <th className="px-4 py-3.5 font-semibold">الاسم</th>
@@ -131,9 +132,9 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
                 <th className="px-4 py-3.5 font-semibold">الشعبة المسجلة</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-blue-100/80 dark:divide-blue-400/15 tabular-nums">
+            <tbody className="divide-y divide-blue-200/70 dark:divide-blue-400/15 tabular-nums">
               {students.map((s) => (
-                <tr key={s.student_code} className="hover:bg-blue-50/60 dark:hover:bg-white/5 transition-colors">
+                <tr key={s.student_code} className="hover:bg-[#DCEBFF]/60 dark:hover:bg-white/5 transition-colors">
                   <td className="px-4 py-3 font-mono font-bold text-[#1565FF] dark:text-[#60A5FA]">{s.student_code}</td>
                   <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{s.display_label}</td>
                   <td className="px-4 py-3">{s.academic_track}</td>
@@ -153,7 +154,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
 
       {/* Sapphire Glass Edit Student Form */}
       {students.length > 0 && (
-        <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-4 shadow-sm">
+        <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-4 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">تعديل بيانات متدرب</h3>
             <div className="w-full sm:w-64">
@@ -161,7 +162,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
                 value={selectedCode}
                 onChange={(e) => setSelectedCode(e.target.value)}
                 aria-label="اختر المتدرب"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm font-mono focus:outline-none focus:border-[#2B82FF]"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm font-mono focus:outline-none focus:border-[#2B82FF]"
               >
                 {students.map((s) => (
                   <option key={s.student_code} value={s.student_code}>
@@ -176,7 +177,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">الفئة</label>
-                <select value={cat} onChange={(e) => setCat(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
+                <select value={cat} onChange={(e) => setCat(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]">
                   {['متدرب منتظم', 'متدرب جديد', 'مسار مهني'].map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -186,18 +187,18 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">المستوى التدريبي</label>
-                <input type="text" value={track} onChange={(e) => setTrack(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={track} onChange={(e) => setTrack(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">نسبة الالتزام بالحضور</label>
-                <input type="text" value={goal} onChange={(e) => setGoal(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={goal} onChange={(e) => setGoal(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">حالة التسجيل</label>
-                <input type="text" value={payStatus} onChange={(e) => setPayStatus(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
+                <input type="text" value={payStatus} onChange={(e) => setPayStatus(e.target.value)} className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]" />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">نسبة الإنجاز (%)</label>
@@ -207,7 +208,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
                   max={100}
                   value={attRate}
                   onChange={(e) => setAttRate(Number(e.target.value))}
-                  className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm tabular-nums focus:outline-none focus:border-[#2B82FF]"
                 />
               </div>
             </div>
@@ -233,6 +234,8 @@ interface ApprovalsTabProps {
   enrollments: Enrollment[];
   onApprove: (id: number) => Promise<{ ok: boolean; error?: string; receipt_pdf?: string }>;
   onReject: (id: number) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteApproval?: (id: number) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteEnrollment?: (id: number) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
@@ -240,6 +243,8 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
   enrollments,
   onApprove,
   onReject,
+  onDeleteApproval,
+  onDeleteEnrollment,
 }) => {
   const [banner, setBanner] = useState<{ type: 'ok' | 'err' | 'warn'; text: string } | null>(null);
 
@@ -329,13 +334,13 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
 
       {/* Grouped Sapphire Approvals List */}
       {approvals.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-white/85 dark:bg-[#0A2363]/75 backdrop-blur-md px-5 py-7 text-sm text-slate-600 dark:text-blue-100/80 text-center">
+        <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-[#E5F0FF]/90 dark:bg-[#0A2363]/75 backdrop-blur-md px-5 py-7 text-sm text-slate-600 dark:text-blue-100/80 text-center">
           لا توجد طلبات موافقة حالياً. ستظهر الطلبات هنا فور رفعها من محادثة التسجيل الذكي.
         </div>
       ) : (
-        <div className="divide-y divide-blue-100/80 dark:divide-blue-400/15 rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl shadow-sm overflow-hidden">
+        <div className="divide-y divide-blue-200/70 dark:divide-blue-400/15 rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl shadow-sm overflow-hidden">
           {approvals.map((row) => (
-            <div key={row.approval_id} className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-blue-50/50 dark:hover:bg-white/5 transition-colors">
+            <div key={row.approval_id} className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#DCEBFF]/50 dark:hover:bg-white/5 transition-colors">
               <div className="flex items-start gap-3.5">
                 <div
                   className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
@@ -375,26 +380,39 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
                 </div>
               </div>
 
-              {row.status === 'PENDING' && (
-                <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                {row.status === 'PENDING' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleApprove(row.approval_id)}
+                      className="min-h-[40px] px-4 py-2 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 text-white text-xs font-bold transition-all duration-150 flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>اعتماد</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReject(row.approval_id)}
+                      className="min-h-[40px] px-4 py-2 rounded-full border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>رفض</span>
+                    </button>
+                  </>
+                )}
+                {onDeleteApproval && (
                   <button
                     type="button"
-                    onClick={() => handleApprove(row.approval_id)}
-                    className="min-h-[40px] px-4 py-2 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 text-white text-xs font-bold transition-all duration-150 flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
+                    onClick={() => onDeleteApproval(row.approval_id)}
+                    title="حذف الطلب"
+                    aria-label={`حذف الطلب #${row.approval_id}`}
+                    className="w-9 h-9 rounded-full border border-rose-300/70 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center cursor-pointer"
                   >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>اعتماد</span>
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleReject(row.approval_id)}
-                    className="min-h-[40px] px-4 py-2 rounded-full border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>رفض</span>
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -403,10 +421,10 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
       {/* Approved Enrollments & PDF Receipts Table */}
       <div className="space-y-3">
         <h3 className="text-base font-bold text-slate-900 dark:text-white">سجل التسجيلات المعتمدة والإيصالات (PDF)</h3>
-        <div className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden shadow-sm">
+        <div className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs whitespace-nowrap">
-              <thead className="bg-blue-50/90 dark:bg-[#05143B]/90 text-slate-600 dark:text-blue-200 border-b border-blue-200/70 dark:border-blue-400/20">
+              <thead className="bg-[#DCEBFF] dark:bg-[#05143B]/90 text-slate-700 dark:text-blue-200 border-b border-blue-300/70 dark:border-blue-400/20">
                 <tr>
                   <th className="px-4 py-3.5 font-semibold">رقم التسجيل</th>
                   <th className="px-4 py-3.5 font-semibold">رقم الموافقة</th>
@@ -417,9 +435,9 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
                   <th className="px-4 py-3.5 font-semibold">الإيصال</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-blue-100/80 dark:divide-blue-400/15 tabular-nums">
+              <tbody className="divide-y divide-blue-200/70 dark:divide-blue-400/15 tabular-nums">
                 {enrollments.map((enr) => (
-                  <tr key={enr.enrollment_id} className="hover:bg-blue-50/60 dark:hover:bg-white/5 transition-colors">
+                  <tr key={enr.enrollment_id} className="hover:bg-[#DCEBFF]/60 dark:hover:bg-white/5 transition-colors">
                     <td className="px-4 py-3 font-mono font-semibold">#{enr.enrollment_id}</td>
                     <td className="px-4 py-3 font-mono">#{enr.approval_id}</td>
                     <td className="px-4 py-3 font-mono font-bold text-[#1565FF] dark:text-[#60A5FA]">{enr.student_code}</td>
@@ -427,14 +445,27 @@ export const ApprovalsTab: React.FC<ApprovalsTabProps> = ({
                     <td className="px-4 py-3 font-semibold">{enr.fee_jod}</td>
                     <td className="px-4 py-3 text-slate-500 dark:text-blue-200/70 font-mono">{enr.created_at}</td>
                     <td className="px-4 py-3">
-                      <a
-                        href={enr.receipt_path}
-                        download
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white font-semibold hover:brightness-110 transition-all shadow-sm"
-                      >
-                        <FileDown className="w-3.5 h-3.5" />
-                        <span>تحميل PDF</span>
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={enr.receipt_path}
+                          download
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white font-semibold hover:brightness-110 transition-all shadow-sm"
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
+                          <span>تحميل PDF</span>
+                        </a>
+                        {onDeleteEnrollment && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteEnrollment(enr.enrollment_id)}
+                            title="حذف التسجيل"
+                            aria-label={`حذف التسجيل #${enr.enrollment_id}`}
+                            className="w-8 h-8 rounded-full border border-rose-300/70 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -501,7 +532,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSaveSettin
 
       <form
         onSubmit={handleSubmit}
-        className="rounded-3xl border border-blue-200/80 dark:border-blue-300/25 bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-5 shadow-sm"
+        className="rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-5 shadow-sm"
       >
         <div className="space-y-2">
           <label className="block text-xs font-bold text-slate-700 dark:text-blue-200">
@@ -511,18 +542,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSaveSettin
             rows={3}
             value={policy}
             onChange={(e) => setPolicy(e.target.value)}
-            className="w-full px-4 py-3 rounded-2xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
+            className="w-full px-4 py-3 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm focus:outline-none focus:border-[#2B82FF]"
           />
         </div>
 
         {/* Grouped Menu Label Rows inspired by FitRise Profile/Focus Settings */}
         <div className="space-y-2">
           <div className="text-xs font-bold text-slate-700 dark:text-blue-200">تخصيص عناوين التبويبات</div>
-          <div className="rounded-2xl border border-blue-200/70 dark:border-blue-400/20 divide-y divide-blue-100/80 dark:divide-blue-400/15 bg-blue-50/40 dark:bg-[#071A4B]/75 overflow-hidden">
+          <div className="rounded-2xl border border-blue-300/75 dark:border-blue-400/20 divide-y divide-blue-200/70 dark:divide-blue-400/15 bg-[#DCEBFF]/80 dark:bg-[#071A4B]/75 overflow-hidden">
             {labelFields.map((field) => (
               <div key={field.key} className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#E5EFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
                     {field.icon}
                   </div>
                   <label className="text-xs font-semibold text-slate-800 dark:text-white">
@@ -533,7 +564,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSaveSettin
                   type="text"
                   value={labels[field.key]}
                   onChange={(e) => setLabels({ ...labels, [field.key]: e.target.value })}
-                  className="w-full sm:w-56 min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-200/80 dark:border-blue-400/25 bg-white dark:bg-[#081C4D] text-sm focus:outline-none focus:border-[#2B82FF]"
+                  className="w-full sm:w-56 min-h-[38px] px-3 py-1.5 rounded-xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#081C4D] text-sm focus:outline-none focus:border-[#2B82FF]"
                 />
               </div>
             ))}
@@ -548,7 +579,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSaveSettin
 
         <button
           type="submit"
-          className="min-h-[44px] px-7 py-2 rounded-full bg-white dark:bg-white text-[#062266] border border-blue-200 hover:bg-blue-50 text-sm font-bold transition-all duration-150 cursor-pointer shadow-md"
+          className="min-h-[44px] px-7 py-2 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 text-white dark:bg-none dark:bg-[#EEF5FF] dark:text-[#062266] dark:hover:bg-[#DCEBFF] text-sm font-bold transition-all duration-150 cursor-pointer shadow-md"
         >
           حفظ إعدادات الأكاديمية
         </button>

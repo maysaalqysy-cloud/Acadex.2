@@ -76,10 +76,17 @@ export interface ToolLogEntry {
   api_error?: string;
 }
 
+export interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   logs: ToolLogEntry[];
+  sources?: GroundingSource[];
+  searchQueries?: string[];
 }
 
 export interface MenuLabels {
@@ -104,6 +111,7 @@ export interface AppStatePayload {
   students: Student[];
   approvals: Approval[];
   enrollments: Enrollment[];
+  savedCourses: string[];
   settings: AcademySettings;
   chatMessages: ChatMessage[];
 }

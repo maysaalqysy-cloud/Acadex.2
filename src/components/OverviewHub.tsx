@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Timer,
+  Trash2,
 } from 'lucide-react';
 import type { Course } from '../types';
 import codingLabImg from '../assets/images/programming_coding_lab_1797189375226.jpg';
@@ -34,6 +35,9 @@ export type AppTabId =
 interface OverviewHubProps {
   isAdmin: boolean;
   courses: Course[];
+  savedCourses: string[];
+  onToggleSaveCourse: (code: string) => Promise<void>;
+  onDeleteCourse?: (code: string) => Promise<{ ok: boolean; error?: string; message?: string }>;
   counts: {
     courses: number;
     sections: number;
@@ -54,6 +58,7 @@ const CATEGORY_TILES: Array<{
   icon: React.ReactNode;
 }> = [
   { id: 'ALL', label: 'الكل', icon: <LayoutGrid className="w-5 h-5" /> },
+  { id: 'SAVED', label: 'المحفوظة', icon: <Heart className="w-5 h-5" /> },
   { id: 'SOFTWARE', label: 'البرمجة والويب', icon: <Code2 className="w-5 h-5" /> },
   { id: 'AI', label: 'الذكاء والبيانات', icon: <Cpu className="w-5 h-5" /> },
   { id: 'DB', label: 'قواعد البيانات', icon: <Database className="w-5 h-5" /> },
@@ -63,6 +68,9 @@ const CATEGORY_TILES: Array<{
 export const OverviewHub: React.FC<OverviewHubProps> = ({
   isAdmin,
   courses,
+  savedCourses,
+  onToggleSaveCourse,
+  onDeleteCourse,
   counts,
   onNavigate,
 }) => {
@@ -71,7 +79,6 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
   const [levelFilter, setLevelFilter] = useState<string>('ALL');
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
   const [heroSlide, setHeroSlide] = useState<number>(0);
-  const [favorites, setFavorites] = useState<Record<string, boolean>>({});
 
   const slides: Array<{
     title: string;
@@ -108,6 +115,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
   const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return courses.filter((c) => {
+      if (activeCategory === 'SAVED' && !savedCourses.includes(c.code)) return false;
       if (activeCategory === 'SOFTWARE' && !c.track_name.includes('البرمجيات')) return false;
       if (activeCategory === 'AI' && !c.track_name.includes('الذكاء')) return false;
       if (activeCategory === 'DB' && !c.track_name.includes('قواعد البيانات')) return false;
@@ -120,11 +128,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
         c.track_name.toLowerCase().includes(q)
       );
     });
-  }, [courses, activeCategory, levelFilter, searchQuery]);
-
-  const toggleFavorite = (code: string) => {
-    setFavorites((prev) => ({ ...prev, [code]: !prev[code] }));
-  };
+  }, [courses, savedCourses, activeCategory, levelFilter, searchQuery]);
 
   return (
     <div className="space-y-6">
@@ -132,13 +136,13 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
       <div className="space-y-2.5">
         <div className="flex items-center gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 dark:text-blue-200/70 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-500 dark:text-blue-200/70 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث عن دورة، مسار، أو رمز..."
-              className="w-full min-h-[46px] pr-11 pl-4 py-2.5 rounded-full bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl border border-blue-200/80 dark:border-blue-300/25 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-blue-200/60 shadow-sm focus:outline-none focus:border-[#2B7FFF]"
+              className="w-full min-h-[46px] pr-11 pl-4 py-2.5 rounded-full bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl border border-blue-300/80 dark:border-blue-300/25 text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-blue-200/60 shadow-sm focus:outline-none focus:border-[#2B7FFF]"
             />
           </div>
           <button
@@ -148,7 +152,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
             className={`w-[46px] h-[46px] rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm ${
               showFilters || levelFilter !== 'ALL'
                 ? 'bg-gradient-to-b from-[#2B82FF] to-[#0E53D6] border-blue-300/40 text-white shadow-blue-600/35'
-                : 'bg-[#E5EFFF] dark:bg-[#061847]/92 backdrop-blur-xl border-blue-200/90 dark:border-blue-300/25 text-[#0E3A9E] dark:text-blue-100 hover:border-[#2B7FFF]'
+                : 'bg-[#C8DFFF] dark:bg-[#061847]/92 backdrop-blur-xl border-blue-300/80 dark:border-blue-300/25 text-[#0E3A9E] dark:text-blue-100 hover:border-[#2B7FFF]'
             }`}
           >
             <SlidersHorizontal className="w-4 h-4" />
@@ -165,7 +169,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
                 className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                   levelFilter === lvl
                     ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] border-blue-300/40 text-white shadow-sm shadow-blue-600/30'
-                    : 'bg-[#E5EFFF] dark:bg-[#061847]/90 border-blue-200 dark:border-blue-300/20 text-slate-700 dark:text-blue-100/85'
+                    : 'bg-[#C8DFFF] dark:bg-[#061847]/90 border-blue-300/80 dark:border-blue-300/20 text-slate-800 dark:text-blue-100/85'
                 }`}
               >
                 {lvl === 'ALL' ? 'جميع المستويات' : lvl}
@@ -182,7 +186,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
             type="button"
             aria-label="الشريحة السابقة"
             onClick={() => setHeroSlide((prev) => (prev - 1 + slides.length) % slides.length)}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-[#041232]/55 hover:bg-[#041232]/80 backdrop-blur-md border border-blue-300/25 text-white/90 flex items-center justify-center opacity-25 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-[#041232]/55 hover:bg-[#041232]/80 backdrop-blur-md border border-blue-300/25 text-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -190,7 +194,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
             type="button"
             aria-label="الشريحة التالية"
             onClick={() => setHeroSlide((prev) => (prev + 1) % slides.length)}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-[#041232]/55 hover:bg-[#041232]/80 backdrop-blur-md border border-blue-300/25 text-white/90 flex items-center justify-center opacity-25 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-[#041232]/55 hover:bg-[#041232]/80 backdrop-blur-md border border-blue-300/25 text-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -206,7 +210,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate(currentSlide.targetTab)}
-                  className="min-h-[42px] px-6 py-2 rounded-full bg-white text-[#062266] text-xs sm:text-sm font-bold hover:bg-blue-50 transition-all shadow-md shadow-blue-950/30 cursor-pointer"
+                  className="min-h-[42px] px-6 py-2 rounded-full bg-[#EEF5FF] text-[#062266] text-xs sm:text-sm font-bold hover:bg-[#DCEBFF] transition-all shadow-md shadow-blue-950/30 cursor-pointer"
                 >
                   {currentSlide.ctaLabel}
                 </button>
@@ -245,7 +249,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
               className={`h-2 rounded-full transition-all cursor-pointer ${
                 heroSlide === idx
                   ? 'w-5 bg-[#2B82FF] dark:bg-[#60A5FA]'
-                  : 'w-2 bg-slate-300 dark:bg-blue-300/30 hover:bg-blue-400/60'
+                  : 'w-2 bg-blue-300/80 dark:bg-blue-300/30 hover:bg-blue-400/80'
               }`}
             />
           ))}
@@ -267,7 +271,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
                 className={`w-14 h-14 rounded-2xl border flex items-center justify-center transition-all ${
                   active
                     ? 'bg-gradient-to-b from-[#2B82FF] to-[#0E53D6] border-blue-300/50 text-white shadow-lg shadow-blue-600/35'
-                    : 'bg-[#E5EFFF] dark:bg-[#061847]/92 backdrop-blur-md border-blue-200/90 dark:border-blue-300/25 text-[#0E3A9E] dark:text-blue-100 group-hover:border-[#2B7FFF]'
+                    : 'bg-[#C8DFFF] dark:bg-[#061847]/92 backdrop-blur-md border-blue-300/85 dark:border-blue-300/25 text-[#0E3A9E] dark:text-blue-100 group-hover:border-[#2B7FFF]'
                 }`}
               >
                 {cat.icon}
@@ -289,7 +293,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
           rel="noopener noreferrer"
           className="flex flex-col items-center gap-2 shrink-0 group cursor-pointer"
         >
-          <div className="w-14 h-14 rounded-2xl border bg-[#E5EFFF] dark:bg-[#061847]/92 backdrop-blur-md border-rose-200/90 dark:border-rose-400/30 text-rose-600 dark:text-rose-400 group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-500 flex items-center justify-center transition-all shadow-sm">
+          <div className="w-14 h-14 rounded-2xl border bg-[#C8DFFF] dark:bg-[#061847]/92 backdrop-blur-md border-rose-300/80 dark:border-rose-400/30 text-rose-600 dark:text-rose-400 group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-500 flex items-center justify-center transition-all shadow-sm">
             <PlayCircle className="w-5 h-5" />
           </div>
           <span className="text-xs font-semibold whitespace-nowrap text-slate-700 dark:text-blue-100/90 group-hover:text-rose-600 dark:group-hover:text-rose-400">
@@ -302,7 +306,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
           onClick={() => onNavigate('study')}
           className="flex flex-col items-center gap-2 shrink-0 group cursor-pointer"
         >
-          <div className="w-14 h-14 rounded-2xl border bg-[#E5EFFF] dark:bg-[#061847]/92 backdrop-blur-md border-blue-200/90 dark:border-blue-300/25 text-[#0E3A9E] dark:text-blue-100 group-hover:border-[#2B7FFF] flex items-center justify-center transition-all">
+          <div className="w-14 h-14 rounded-2xl border bg-[#C8DFFF] dark:bg-[#061847]/92 backdrop-blur-md border-blue-300/85 dark:border-blue-300/25 text-[#0E3A9E] dark:text-blue-100 group-hover:border-[#2B7FFF] flex items-center justify-center transition-all">
             <Timer className="w-5 h-5" />
           </div>
           <span className="text-xs font-semibold whitespace-nowrap text-slate-700 dark:text-blue-100/90">
@@ -328,18 +332,18 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
         </div>
 
         {filteredCourses.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-blue-300 dark:border-blue-300/25 bg-white/85 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center text-xs text-slate-500 dark:text-blue-200/75">
+          <div className="rounded-3xl border border-dashed border-blue-300 dark:border-blue-300/25 bg-[#E5F0FF]/90 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center text-xs text-slate-600 dark:text-blue-200/75">
             لا توجد دورات مطابقة لبحثك الحالي.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {filteredCourses.slice(0, 8).map((course, idx) => {
-              const isFav = !!favorites[course.code];
+            {filteredCourses.slice(0, activeCategory === 'SAVED' ? filteredCourses.length : 8).map((course, idx) => {
+              const isFav = savedCourses.includes(course.code);
               const thumb = COURSE_IMAGES[idx % COURSE_IMAGES.length];
               return (
                 <article
                   key={course.code}
-                  className="rounded-3xl bg-white/95 dark:bg-[#0A2363]/85 backdrop-blur-xl border border-blue-200/80 dark:border-blue-300/25 p-3 flex flex-col justify-between gap-3 shadow-sm hover:border-[#2B7FFF] dark:hover:border-blue-300/45 transition-all"
+                  className="rounded-3xl bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl border border-blue-300/75 dark:border-blue-300/25 p-3 flex flex-col justify-between gap-3 shadow-sm hover:border-[#2B7FFF] dark:hover:border-blue-300/45 transition-all"
                 >
                   <button
                     type="button"
@@ -369,7 +373,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
                     </div>
                   </button>
 
-                  <div className="flex items-center justify-between pt-1.5 px-0.5 border-t border-slate-100 dark:border-blue-400/15">
+                  <div className="flex items-center justify-between pt-1.5 px-0.5 border-t border-blue-200/70 dark:border-blue-400/15">
                     <span className="text-sm font-bold text-[#1565FF] dark:text-[#60A5FA] tabular-nums">
                       {course.fee_jod.toFixed(0)} د.أ
                     </span>
@@ -388,8 +392,9 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => toggleFavorite(course.code)}
-                        aria-label="حفظ في المفضلة"
+                        onClick={() => onToggleSaveCourse(course.code)}
+                        aria-label={isFav ? 'حذف من المحفوظات' : 'حفظ الدورة'}
+                        title={isFav ? 'حذف من المحفوظات' : 'حفظ الدورة'}
                         className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                           isFav
                             ? 'text-rose-500 bg-rose-50 dark:bg-rose-500/20'
@@ -398,6 +403,17 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
                       >
                         <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
                       </button>
+                      {isAdmin && onDeleteCourse && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCourse(course.code)}
+                          aria-label={`حذف الدورة ${course.code}`}
+                          title="حذف الدورة"
+                          className="p-1.5 rounded-full text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/20 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
