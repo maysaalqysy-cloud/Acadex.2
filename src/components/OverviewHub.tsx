@@ -375,7 +375,7 @@ export const OverviewHub: React.FC<OverviewHubProps> = ({
 
                   <div className="flex items-center justify-between pt-1.5 px-0.5 border-t border-blue-200/70 dark:border-blue-400/15">
                     <span className="text-sm font-bold text-[#1565FF] dark:text-[#60A5FA] tabular-nums">
-                      {course.fee_jod.toFixed(0)} د.أ
+                      {Number(course.fee_jod || 0).toFixed(0)} د.أ
                     </span>
                     <div className="flex items-center gap-1">
                       {course.track_name.includes('البرمجيات') && (

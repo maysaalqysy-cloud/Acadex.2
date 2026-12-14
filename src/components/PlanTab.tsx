@@ -77,16 +77,27 @@ export const PlanTab: React.FC<PlanTabProps> = ({
   const selectedCode = selectedStudentCode || students[0]?.student_code || 'STU-101';
 
   const [activeSection, setActiveSection] = useState<PlanSectionKey>('saved');
-  const [targetSectionId, setTargetSectionId] = useState<number>(() => sections[0]?.section_id || 1);
+  const [targetSectionId, setTargetSectionId] = useState<number>(() => sections[0]?.section_id ?? 0);
   const [requestNote, setRequestNote] = useState('');
   const [submittingReq, setSubmittingReq] = useState(false);
   const [reqFeedback, setReqFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const effectiveSectionId = sections.some((s) => s.section_id === targetSectionId)
+    ? targetSectionId
+    : (sections[0]?.section_id ?? 0);
 
   const stuApprovals = approvals.filter((a) => a.student_code === selectedCode);
   const stuEnrollments = enrollments.filter((e) => e.student_code === selectedCode);
 
   const submitRequest = async (sectionId: number, noteText: string = '') => {
     if (!onSubmitApproval) return;
+    if (!Number.isFinite(sectionId) || sectionId <= 0) {
+      setReqFeedback({
+        type: 'err',
+        text: 'لا توجد شُعب تدريبية متاحة للتقديم حالياً.',
+      });
+      return;
+    }
     setReqFeedback(null);
     setSubmittingReq(true);
     const res = await onSubmitApproval({
@@ -111,7 +122,7 @@ export const PlanTab: React.FC<PlanTabProps> = ({
 
   const handleSubmitNewRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitRequest(targetSectionId, requestNote);
+    await submitRequest(effectiveSectionId, requestNote);
   };
 
   const focusRows: Array<{
@@ -151,7 +162,7 @@ export const PlanTab: React.FC<PlanTabProps> = ({
       setActiveSection('new_request');
       return;
     }
-    void submitRequest(targetSectionId, requestNote);
+    void submitRequest(effectiveSectionId, requestNote);
   };
 
   return (
@@ -364,46 +375,52 @@ export const PlanTab: React.FC<PlanTabProps> = ({
                       </>
                     )}
 
-                    {row.key === 'new_request' && onSubmitApproval && sections.length > 0 && (
-                      <form onSubmit={handleSubmitNewRequest} className="space-y-3 py-1">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="space-y-1">
-                            <label htmlFor="plan-section-select" className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">
-                              الدورة والشعبة التدريبية
-                            </label>
-                            <select
-                              id="plan-section-select"
-                              value={targetSectionId}
-                              onChange={(e) => setTargetSectionId(Number(e.target.value))}
-                              className="w-full min-h-[42px] px-3.5 py-2 rounded-full border border-blue-400/45 dark:border-blue-300/25 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
-                            >
-                              {sections.map((sec) => (
-                                <option
-                                  key={sec.section_id}
-                                  value={sec.section_id}
-                                  className="bg-[#E8F2FF] dark:bg-[#04184A] text-slate-900 dark:text-white"
-                                >
-                                  #{sec.section_id} · {sec.course_code} {sec.course_title} ({sec.fee_jod} د.أ)
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                    {row.key === 'new_request' && onSubmitApproval && (
+                      sections.length > 0 ? (
+                        <form onSubmit={handleSubmitNewRequest} className="space-y-3 py-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label htmlFor="plan-section-select" className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">
+                                الدورة والشعبة التدريبية
+                              </label>
+                              <select
+                                id="plan-section-select"
+                                value={effectiveSectionId}
+                                onChange={(e) => setTargetSectionId(Number(e.target.value))}
+                                className="w-full min-h-[42px] px-3.5 py-2 rounded-full border border-blue-400/45 dark:border-blue-300/25 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
+                              >
+                                {sections.map((sec) => (
+                                  <option
+                                    key={sec.section_id}
+                                    value={sec.section_id}
+                                    className="bg-[#E8F2FF] dark:bg-[#04184A] text-slate-900 dark:text-white"
+                                  >
+                                    #{sec.section_id} · {sec.course_code} {sec.course_title} ({sec.fee_jod} د.أ)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
 
-                          <div className="space-y-1">
-                            <label htmlFor="plan-request-note" className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">
-                              ملاحظة للإدارة (اختياري)
-                            </label>
-                            <input
-                              id="plan-request-note"
-                              type="text"
-                              value={requestNote}
-                              onChange={(e) => setRequestNote(e.target.value)}
-                              placeholder="مثال: أفضّل الشعبة المسائية"
-                              className="w-full min-h-[42px] px-4 py-2 rounded-full border border-blue-400/45 dark:border-blue-300/25 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-blue-200/50 focus:outline-none focus:border-[#2B82FF]"
-                            />
+                            <div className="space-y-1">
+                              <label htmlFor="plan-request-note" className="block text-xs font-medium text-slate-600 dark:text-blue-200/80">
+                                ملاحظة للإدارة (اختياري)
+                              </label>
+                              <input
+                                id="plan-request-note"
+                                type="text"
+                                value={requestNote}
+                                onChange={(e) => setRequestNote(e.target.value)}
+                                placeholder="مثال: أفضّل الشعبة المسائية"
+                                className="w-full min-h-[42px] px-4 py-2 rounded-full border border-blue-400/45 dark:border-blue-300/25 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-blue-200/50 focus:outline-none focus:border-[#2B82FF]"
+                              />
+                            </div>
                           </div>
-                        </div>
-                      </form>
+                        </form>
+                      ) : (
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-blue-200/80 text-center py-2">
+                          لا توجد شُعب تدريبية متاحة حالياً للتقديم.
+                        </p>
+                      )
                     )}
 
                     {reqFeedback && (
@@ -428,7 +445,7 @@ export const PlanTab: React.FC<PlanTabProps> = ({
         <div className="pt-2">
           <button
             type="button"
-            disabled={submittingReq}
+            disabled={submittingReq || (activeSection === 'new_request' && effectiveSectionId <= 0)}
             onClick={handleContinueAction}
             className="w-full min-h-[52px] px-6 py-3 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 text-white dark:bg-none dark:bg-[#D5DDE8] dark:hover:bg-white dark:text-[#041438] text-sm sm:text-base font-bold shadow-lg shadow-blue-900/20 dark:shadow-black/40 transition-all duration-150 cursor-pointer disabled:opacity-50"
           >

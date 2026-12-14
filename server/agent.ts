@@ -48,6 +48,9 @@ function buildSystemInstructionWithLiveCatalog(): string {
 
   return `${BASE_SYSTEM_INSTRUCTION}
 
+الأكاديمية: ${store.settings.academy_name}
+السياسة: ${store.settings.academy_policy}
+
 الشُعب الحية (${store.sections.length}):
 ${catalogLines.join('\n')}
 

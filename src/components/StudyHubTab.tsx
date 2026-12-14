@@ -254,6 +254,11 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
 
   const resetTimer = () => {
     setIsRunning(false);
+    setEditingClockField(null);
+    setClockDraft('');
+    setFocusDraft(null);
+    setBreakDraft(null);
+    setRoundsDraft(null);
     setPhase('focus');
     setCurrentRound(1);
     completedRef.current = false;
@@ -262,6 +267,11 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
 
   const switchPhase = () => {
     setIsRunning(false);
+    setEditingClockField(null);
+    setClockDraft('');
+    setFocusDraft(null);
+    setBreakDraft(null);
+    setRoundsDraft(null);
     completedRef.current = false;
     if (phase === 'focus') {
       setPhase('break');
@@ -311,10 +321,15 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
     }
   }, [summaries]);
 
+  const effectiveSummarySubject =
+    summarySubject === '__custom__' || defaultSubjects.includes(summarySubject)
+      ? summarySubject
+      : defaultSubjects[0] || 'مادة عامة';
+
   const resolvedSummarySubject =
-    summarySubject === '__custom__'
+    effectiveSummarySubject === '__custom__'
       ? customSummarySubject.trim() || 'مادة مخصصة'
-      : summarySubject;
+      : effectiveSummarySubject;
 
   const handleAiSummarize = async () => {
     const raw = rawLectureNotes.trim();
@@ -431,6 +446,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
       setKeyPoints('');
     }
   };
+
+  const timerSubjectOptions = useMemo(() => {
+    if (timerSubject && timerSubject !== 'جلسة دراسة عامة' && !defaultSubjects.includes(timerSubject)) {
+      return [timerSubject, ...defaultSubjects];
+    }
+    return defaultSubjects;
+  }, [defaultSubjects, timerSubject]);
 
   const availableSummarySubjects = useMemo(() => {
     const set = new Set<string>(defaultSubjects);
@@ -616,7 +638,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     className="min-h-[34px] max-w-full px-3 py-1 rounded-full bg-[#05153E]/85 border border-blue-200/25 text-[11px] font-medium text-blue-100 focus:outline-none focus:border-blue-300"
                   >
                     <option value="جلسة دراسة عامة">جلسة دراسة عامة</option>
-                    {defaultSubjects.map((sub) => (
+                    {timerSubjectOptions.map((sub) => (
                       <option key={sub} value={sub}>
                         {sub}
                       </option>
@@ -838,7 +860,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   اختر المادة
                 </label>
                 <select
-                  value={summarySubject}
+                  value={effectiveSummarySubject}
                   onChange={(e) => setSummarySubject(e.target.value)}
                   className="w-full min-h-[40px] px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 >

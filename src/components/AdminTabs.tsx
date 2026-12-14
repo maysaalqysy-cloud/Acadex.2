@@ -35,6 +35,8 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
   const [attRate, setAttRate] = useState(current?.attendance_rate ?? 90);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const activeCode = current?.student_code || selectedCode;
+
   useEffect(() => {
     if (current) {
       setCat(current.student_category || 'متدرب منتظم');
@@ -43,17 +45,19 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
       setPayStatus(current.payment_status || '');
       setAttRate(current.attendance_rate ?? 90);
     }
-  }, [selectedCode, current]);
+  }, [selectedCode, current?.student_code]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!current) return;
+    const safeAttRate = Math.min(100, Math.max(0, Number.isFinite(attRate) ? Math.round(attRate) : 0));
+    setAttRate(safeAttRate);
     const res = await onUpdateStudent(current.student_code, {
       student_category: cat,
       track_or_major: track,
       course_goal: goal,
       payment_status: payStatus,
-      attendance_rate: attRate,
+      attendance_rate: safeAttRate,
     });
     setFeedback(res.ok ? res.message || 'تم تحديث بيانات المتدرب.' : res.error || 'تعذر التحديث.');
     setTimeout(() => setFeedback(null), 3500);
@@ -159,7 +163,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({ students, onUpdateStud
             <h3 className="text-base font-bold text-slate-900 dark:text-white">تعديل بيانات متدرب</h3>
             <div className="w-full sm:w-64">
               <select
-                value={selectedCode}
+                value={activeCode}
                 onChange={(e) => setSelectedCode(e.target.value)}
                 aria-label="اختر المتدرب"
                 className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-sm font-mono focus:outline-none focus:border-[#2B82FF]"
@@ -494,6 +498,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSaveSettin
   const [policy, setPolicy] = useState(settings.academy_policy);
   const [labels, setLabels] = useState<MenuLabels>(settings.menu_labels);
   const [savedMsg, setSavedMsg] = useState(false);
+
+  useEffect(() => {
+    setPolicy(settings.academy_policy);
+    setLabels(settings.menu_labels);
+  }, [settings.academy_policy, settings.menu_labels]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

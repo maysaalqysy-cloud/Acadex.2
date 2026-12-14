@@ -4,7 +4,7 @@ import type { UserSession } from '../types';
 import loginBgImg from '../assets/images/programming_login_bg_1797189375602.jpg';
 
 interface AuthScreenProps {
-  onLoginSuccess: (user: UserSession) => void;
+  onLoginSuccess: (user: UserSession, rememberMe?: boolean) => void;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -43,7 +43,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess }) => {
       if (!res.ok || !data.ok) {
         setErrorMsg(data.error || 'بيانات الدخول غير صحيحة.');
       } else {
-        onLoginSuccess(data.user);
+        onLoginSuccess(data.user, rememberMe);
       }
     } catch {
       setErrorMsg('تعذر الاتصال بالخادم.');

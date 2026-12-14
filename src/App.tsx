@@ -20,10 +20,22 @@ import { PreferencesModal } from './components/PreferencesModal';
 import { ApprovalsTab, SettingsTab, StudentsTab } from './components/AdminTabs';
 
 const SESSION_STORAGE_KEY = 'acadex_user_session_v1';
+const THEME_STORAGE_KEY = 'acadex_theme_v1';
+
+function readStoredTheme(): boolean {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === 'light') return false;
+    if (raw === 'dark') return true;
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function readStoredSession(): UserSession | null {
   try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY) || sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UserSession;
     if (parsed && parsed.username && (parsed.role === 'admin' || parsed.role === 'student')) {
@@ -36,7 +48,7 @@ function readStoredSession(): UserSession | null {
 }
 
 export default function App() {
-  const [isDark, setIsDark] = useState(true);
+  const [isDark, setIsDark] = useState<boolean>(() => readStoredTheme());
   const [user, setUser] = useState<UserSession | null>(() => readStoredSession());
   const [selectedGov, setSelectedGov] = useState('عمّان');
   const [studyMode, setStudyMode] = useState('مسائي');
@@ -47,6 +59,7 @@ export default function App() {
   const [coursesSavedOnly, setCoursesSavedOnly] = useState(false);
 
   const [appState, setAppState] = useState<AppStatePayload | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AppTabId>('hub');
   const [selectedStudentCode, setSelectedStudentCode] = useState('STU-101');
   const [sendingChat, setSendingChat] = useState(false);
@@ -84,6 +97,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
   }, [isDark]);
 
   useEffect(() => {
@@ -96,16 +114,25 @@ export default function App() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, [activeTab]);
 
-  const fetchState = useCallback(async (session: UserSession, gov: string) => {
-    const params = new URLSearchParams({
-      username: session.username,
-      role: session.role,
-      gov,
-    });
-    const res = await fetch(`/api/state?${params.toString()}`);
-    if (res.ok) {
-      const data: AppStatePayload = await res.json();
-      setAppState(data);
+  const fetchState = useCallback(async (session: UserSession, gov: string): Promise<boolean> => {
+    try {
+      const params = new URLSearchParams({
+        username: session.username,
+        role: session.role,
+        gov,
+      });
+      const res = await fetch(`/api/state?${params.toString()}`);
+      if (res.ok) {
+        const data: AppStatePayload = await res.json();
+        setAppState(data);
+        setLoadError(null);
+        return true;
+      }
+      setLoadError('تعذر تحميل بيانات الأكاديمية من الخادم.');
+      return false;
+    } catch {
+      setLoadError('تعذر الاتصال بالخادم حالياً.');
+      return false;
     }
   }, []);
 
@@ -124,13 +151,20 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [user, selectedGov, activeTab, fetchState]);
 
-  const updateSession = useCallback((nextUser: UserSession | null) => {
+  const updateSession = useCallback((nextUser: UserSession | null, persist = true) => {
     setUser(nextUser);
     try {
       if (nextUser) {
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextUser));
+        if (persist) {
+          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextUser));
+          sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        } else {
+          sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextUser));
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+        }
       } else {
         localStorage.removeItem(SESSION_STORAGE_KEY);
+        sessionStorage.removeItem(SESSION_STORAGE_KEY);
       }
     } catch {
       // Ignore storage errors
@@ -142,8 +176,9 @@ export default function App() {
       <AuthScreen
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
-        onLoginSuccess={(loggedInUser) => {
-          updateSession(loggedInUser);
+        onLoginSuccess={(loggedInUser, rememberMe = true) => {
+          setLoadError(null);
+          updateSession(loggedInUser, rememberMe);
           setActiveTab('hub');
         }}
       />
@@ -152,8 +187,17 @@ export default function App() {
 
   if (!appState) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#E2EEFF] dark:bg-[#0B286E] text-slate-700 dark:text-slate-200 text-sm">
-        جاري تحميل بيانات الأكاديمية...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#E2EEFF] dark:bg-[#0B286E] text-slate-700 dark:text-slate-200 text-sm p-4 text-center">
+        <span>{loadError || 'جاري تحميل بيانات الأكاديمية...'}</span>
+        {loadError && (
+          <button
+            type="button"
+            onClick={() => fetchState(user, selectedGov)}
+            className="min-h-[38px] px-5 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white text-xs font-bold cursor-pointer"
+          >
+            إعادة المحاولة
+          </button>
+        )}
       </div>
     );
   }
@@ -201,7 +245,21 @@ export default function App() {
       });
 
       if (!res.ok || !res.body) {
-        await fetchState(user, selectedGov);
+        const synced = await fetchState(user, selectedGov);
+        if (!synced) {
+          setAppState((prev) => {
+            if (!prev || prev.chatMessages.length === 0) return prev;
+            const updated = [...prev.chatMessages];
+            const last = updated[updated.length - 1];
+            if (last && last.role === 'assistant' && !last.content) {
+              updated[updated.length - 1] = {
+                ...last,
+                content: 'تعذر الحصول على رد من الخادم. يرجى المحاولة مرة أخرى.',
+              };
+            }
+            return { ...prev, chatMessages: updated };
+          });
+        }
         return;
       }
 
@@ -259,45 +317,71 @@ export default function App() {
         await fetchState(user, selectedGov);
       }
     } catch {
-      await fetchState(user, selectedGov);
+      const synced = await fetchState(user, selectedGov);
+      if (!synced) {
+        setAppState((prev) => {
+          if (!prev || prev.chatMessages.length === 0) return prev;
+          const updated = [...prev.chatMessages];
+          const last = updated[updated.length - 1];
+          if (last && last.role === 'assistant' && !last.content) {
+            updated[updated.length - 1] = {
+              ...last,
+              content: 'انقطع الاتصال أثناء استقبال الرد. يرجى المحاولة مرة أخرى.',
+            };
+          }
+          return { ...prev, chatMessages: updated };
+        });
+      }
     } finally {
       setSendingChat(false);
     }
   };
 
   const handleClearChat = async () => {
-    await fetch('/api/chat/clear', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: user.username, role: user.role, gov: selectedGov }),
-    });
-    await fetchState(user, selectedGov);
+    try {
+      await fetch('/api/chat/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: user.username, role: user.role, gov: selectedGov }),
+      });
+      await fetchState(user, selectedGov);
+    } catch {
+      // Ignore network errors
+    }
   };
 
   const handleAddCourse = async (payload: Record<string, unknown>) => {
-    const res = await fetch('/api/courses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch('/api/courses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleUpdateStudent = async (code: string, payload: Record<string, unknown>) => {
-    const res = await fetch(`/api/students/${encodeURIComponent(code)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/students/${encodeURIComponent(code)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleSubmitApproval = async (payload: {
@@ -305,117 +389,161 @@ export default function App() {
     section_id: number;
     note?: string;
   }) => {
-    const res = await fetch('/api/approvals', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch('/api/approvals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleApprove = async (id: number) => {
-    const res = await fetch(`/api/approvals/${id}/approve`, { method: 'POST' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/approvals/${id}/approve`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleReject = async (id: number) => {
-    const res = await fetch(`/api/approvals/${id}/reject`, { method: 'POST' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/approvals/${id}/reject`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleSaveSettings = async (payload: { academy_policy: string; menu_labels: MenuLabels }) => {
-    await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    await fetchState(user, selectedGov);
+    try {
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      await fetchState(user, selectedGov);
+    } catch {
+      // Ignore network errors
+    }
   };
 
   const handleUpdateAcademyName = async (name: string) => {
     if (!name.trim()) return;
-    await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ academy_name: name.trim() }),
-    });
-    await fetchState(user, selectedGov);
+    try {
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ academy_name: name.trim() }),
+      });
+      await fetchState(user, selectedGov);
+    } catch {
+      // Ignore network errors
+    }
   };
 
   const handleResetDb = async () => {
-    const res = await fetch('/api/admin/reset-db', { method: 'POST' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      setSidebarNotice(data.message);
-      await fetchState(user, selectedGov);
-      setTimeout(() => setSidebarNotice(''), 3500);
+    try {
+      const res = await fetch('/api/admin/reset-db', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setSidebarNotice(data.message);
+        await fetchState(user, selectedGov);
+        setTimeout(() => setSidebarNotice(''), 3500);
+      }
+    } catch {
+      // Ignore network errors
     }
   };
 
   const handleToggleSaveCourse = async (courseCode: string) => {
     const cleanCode = courseCode.trim().toUpperCase();
     const isSaved = savedCourses.includes(cleanCode);
-    const res = isSaved
-      ? await fetch(`/api/saved-courses/${encodeURIComponent(cleanCode)}?username=${encodeURIComponent(user.username)}`, {
-          method: 'DELETE',
-        })
-      : await fetch('/api/saved-courses', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: user.username, course_code: cleanCode }),
-        });
-    const data = await res.json();
-    if (res.ok && data.ok && Array.isArray(data.savedCourses)) {
-      setAppState((prev) => (prev ? { ...prev, savedCourses: data.savedCourses } : prev));
+    try {
+      const res = isSaved
+        ? await fetch(`/api/saved-courses/${encodeURIComponent(cleanCode)}?username=${encodeURIComponent(user.username)}`, {
+            method: 'DELETE',
+          })
+        : await fetch('/api/saved-courses', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: user.username, course_code: cleanCode }),
+          });
+      const data = await res.json();
+      if (res.ok && data.ok && Array.isArray(data.savedCourses)) {
+        setAppState((prev) => (prev ? { ...prev, savedCourses: data.savedCourses } : prev));
+      }
+    } catch {
+      // Ignore network errors
     }
   };
 
   const handleDeleteCourse = async (courseCode: string) => {
-    const res = await fetch(`/api/courses/${encodeURIComponent(courseCode)}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/courses/${encodeURIComponent(courseCode)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleDeleteSection = async (sectionId: number) => {
-    const res = await fetch(`/api/sections/${sectionId}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/sections/${sectionId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleDeleteApproval = async (id: number) => {
-    const res = await fetch(`/api/approvals/${id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/approvals/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleDeleteEnrollment = async (id: number) => {
-    const res = await fetch(`/api/enrollments/${id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      await fetchState(user, selectedGov);
+    try {
+      const res = await fetch(`/api/enrollments/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        await fetchState(user, selectedGov);
+      }
+      return data;
+    } catch {
+      return { ok: false, error: 'تعذر الاتصال بالخادم.' };
     }
-    return data;
   };
 
   const handleLogout = () => {
@@ -705,7 +833,7 @@ export default function App() {
         onClose={() => setPreferencesOpen(false)}
         user={user}
         onSwitchUser={(nextUser) => {
-          setUser(nextUser);
+          updateSession(nextUser, true);
           setActiveTab('hub');
           setPreferencesOpen(false);
         }}

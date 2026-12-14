@@ -143,19 +143,22 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       return;
     }
     setSubmitting(true);
+    const safeWeeks = Number.isFinite(weeks) && weeks >= 1 ? Math.round(weeks) : 6;
+    const safeFee = Number.isFinite(fee) && fee >= 0 ? fee : 0;
+    const safeSeats = Number.isFinite(totalSeats) && totalSeats >= 1 ? Math.round(totalSeats) : 30;
     const res = await onAddCourse({
-      code,
-      title,
+      code: code.trim(),
+      title: title.trim(),
       track_name: trackName,
-      duration_weeks: weeks,
+      duration_weeks: safeWeeks,
       level,
-      fee_jod: fee,
+      fee_jod: safeFee,
       instructor,
       training_mode: mode,
       section_name: sectionName,
       days_time: daysTime,
       room,
-      total_seats: totalSeats,
+      total_seats: safeSeats,
     });
     setSubmitting(false);
     if (res.ok) {
