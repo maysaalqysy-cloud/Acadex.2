@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -48,6 +49,9 @@ export interface Approval {
   summary_ar: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   created_at: string;
+  updated_at?: string;
+  submitted_by?: string;
+  note?: string;
 }
 
 export interface Enrollment {
@@ -67,9 +71,49 @@ export interface Enrollment {
 
 export interface UserAccount {
   username: string;
-  password: string;
+  password?: string;
+  passwordHash: string;
+  fullName: string;
   role: 'admin' | 'student';
   email: string;
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AiAgentRecord {
+  id: string;
+  name: string;
+  roleTitle: string;
+  description: string;
+  systemPrompt: string;
+  model: string;
+  status: 'active' | 'paused';
+  conversationsCount: number;
+  messagesCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  isDefault?: boolean;
+}
+
+export type ActivityCategory = 'user' | 'agent' | 'settings' | 'chat' | 'system' | 'academic';
+export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
+
+export interface ActivityLogEntry {
+  id: string;
+  type: ActivityCategory;
+  title: string;
+  description: string;
+  actor: string;
+  severity: ActivitySeverity;
+  createdAt: string;
+}
+
+export interface DailyStatBucket {
+  logins: number;
+  conversations: number;
+  messages: number;
+  actions: number;
 }
 
 export interface ToolLogEntry {
@@ -90,6 +134,9 @@ export interface ChatMessage {
   logs: ToolLogEntry[];
   sources?: GroundingSource[];
   searchQueries?: string[];
+  agentId?: string;
+  agentName?: string;
+  createdAt?: string;
 }
 
 export interface MenuLabels {
@@ -117,6 +164,33 @@ const DEFAULT_MENU_LABELS: MenuLabels = {
   tab4: '✅ الموافقات والإيصالات (إدارة)',
   tab5: '🛠️ إعدادات القوائم والأكاديمية (إدارة)',
 };
+
+export function hashPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyUserPassword(plain: string, account: UserAccount): boolean {
+  if (!plain) return false;
+  if (account.passwordHash && account.passwordHash.startsWith('scrypt$')) {
+    const parts = account.passwordHash.split('$');
+    if (parts.length === 3) {
+      const [, salt, hexHash] = parts;
+      const derived = crypto.scryptSync(plain, salt, 64);
+      const stored = Buffer.from(hexHash, 'hex');
+      if (derived.length === stored.length && crypto.timingSafeEqual(derived, stored)) {
+        return true;
+      }
+    }
+  }
+  if (account.password && account.password === plain) {
+    account.passwordHash = hashPassword(plain);
+    delete account.password;
+    return true;
+  }
+  return false;
+}
 
 function createInitialCourses(): Course[] {
   return [
@@ -156,24 +230,87 @@ function createInitialStudents(): Student[] {
 function createInitialUsers(): Map<string, UserAccount> {
   const adminUsername = (process.env.ADMIN_USERNAME || 'admin').trim() || 'admin';
   const adminPass = (process.env.ADMIN_PASSCODE || 'acadex-admin').trim() || 'acadex-admin';
+  const nowIso = new Date().toISOString();
   const users = new Map<string, UserAccount>();
   users.set(adminUsername, {
     username: adminUsername,
-    password: adminPass,
+    passwordHash: hashPassword(adminPass),
+    fullName: 'مدير الأكاديمية',
     role: 'admin',
     email: 'admin@acadex.local',
+    isActive: true,
+    createdAt: nowIso,
+    lastLoginAt: null,
   });
   users.set('student', {
     username: 'student',
-    password: '1234',
+    passwordHash: hashPassword('1234'),
+    fullName: 'متدرب افتراضي 101',
     role: 'student',
     email: 'student@acadex.local',
+    isActive: true,
+    createdAt: nowIso,
+    lastLoginAt: null,
   });
   return users;
 }
 
+function createInitialAgents(): AiAgentRecord[] {
+  const nowIso = new Date().toISOString();
+  return [
+    {
+      id: 'acadex-main',
+      name: 'المساعد الأكاديمي Acadex',
+      roleTitle: 'الاستقبال والتسجيل الذكي',
+      description: 'يرد على استفسارات المتدربين حول الدورات والشُعب والمقاعد المتاحة ويرفع طلبات التسجيل الرسمية للإدارة.',
+      systemPrompt: 'Focus on accurate course fees, schedules, available seats, student standing, and creating enrollment approval requests when requested.',
+      model: 'gemini-3.5-flash-lite',
+      status: 'active',
+      conversationsCount: 0,
+      messagesCount: 0,
+      lastUsedAt: null,
+      createdAt: nowIso,
+      isDefault: true,
+    },
+    {
+      id: 'acadex-advisor',
+      name: 'مستشار المسارات الأكاديمية',
+      roleTitle: 'التوجيه المهني وبناء الخطط',
+      description: 'يساعد المتدربين والإدارة في ترشيح المسارات التدريبية الأنسب ومراجعة تقدم الالتزام والواجبات.',
+      systemPrompt: 'Act as a concise academic path advisor analyzing student level, attendance, and matching training tracks cleanly.',
+      model: 'gemini-3.5-flash-lite',
+      status: 'active',
+      conversationsCount: 0,
+      messagesCount: 0,
+      lastUsedAt: null,
+      createdAt: nowIso,
+      isDefault: false,
+    },
+  ];
+}
+
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_FILE = path.join(DATA_DIR, 'acadex-store.json');
+const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session-secret');
+
+export function getSessionSigningSecret(): string {
+  const envSecret = (process.env.ACADEX_SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
 
 interface PersistedSnapshot {
   courses?: Course[];
@@ -184,6 +321,11 @@ interface PersistedSnapshot {
   savedCourses?: Record<string, string[]>;
   chatHistories?: Record<string, ChatMessage[]>;
   userPasswords?: Record<string, string>;
+  users?: UserAccount[];
+  agents?: AiAgentRecord[];
+  activityLogs?: ActivityLogEntry[];
+  dailyStats?: Record<string, DailyStatBucket>;
+  readNotificationIds?: string[];
   nextIds?: {
     course: number;
     section: number;
@@ -201,6 +343,10 @@ export const store = {
   enrollments: [] as Enrollment[],
   savedCourses: {} as Record<string, string[]>,
   users: createInitialUsers(),
+  agents: createInitialAgents(),
+  activityLogs: [] as ActivityLogEntry[],
+  dailyStats: {} as Record<string, DailyStatBucket>,
+  readNotificationIds: [] as string[],
   chatHistories: new Map<string, ChatMessage[]>(),
   resetCodes: new Map<string, { code: string; username: string }>(),
   nextIds: {
@@ -216,6 +362,41 @@ export const store = {
   } as AcademySettings,
 };
 
+export function todayDateKey(date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function bumpDailyStat(field: keyof DailyStatBucket, dateKey = todayDateKey()): void {
+  if (!store.dailyStats[dateKey]) {
+    store.dailyStats[dateKey] = { logins: 0, conversations: 0, messages: 0, actions: 0 };
+  }
+  store.dailyStats[dateKey][field] += 1;
+}
+
+export function recordActivity(
+  entry: Omit<ActivityLogEntry, 'id' | 'createdAt'> & { createdAt?: string },
+  persist = true,
+): ActivityLogEntry {
+  const item: ActivityLogEntry = {
+    id: crypto.randomUUID(),
+    type: entry.type,
+    title: entry.title,
+    description: entry.description,
+    actor: entry.actor,
+    severity: entry.severity,
+    createdAt: entry.createdAt || new Date().toISOString(),
+  };
+  store.activityLogs.unshift(item);
+  if (store.activityLogs.length > 250) {
+    store.activityLogs.length = 250;
+  }
+  bumpDailyStat('actions', item.createdAt.slice(0, 10));
+  if (persist) {
+    saveStore();
+  }
+  return item;
+}
+
 export function saveStore(): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -225,10 +406,16 @@ export function saveStore(): void {
     for (const [k, v] of store.chatHistories.entries()) {
       chatObj[k] = v;
     }
-    const userPasswords: Record<string, string> = {};
-    for (const [k, u] of store.users.entries()) {
-      userPasswords[k] = u.password;
-    }
+    const usersList: UserAccount[] = Array.from(store.users.values()).map((u) => ({
+      username: u.username,
+      passwordHash: u.passwordHash || (u.password ? hashPassword(u.password) : hashPassword('1234')),
+      fullName: u.fullName || u.username,
+      role: u.role,
+      email: u.email,
+      isActive: u.isActive !== false,
+      createdAt: u.createdAt || new Date().toISOString(),
+      lastLoginAt: u.lastLoginAt || null,
+    }));
     const snapshot: PersistedSnapshot = {
       courses: store.courses,
       sections: store.sections,
@@ -237,7 +424,11 @@ export function saveStore(): void {
       enrollments: store.enrollments,
       savedCourses: store.savedCourses,
       chatHistories: chatObj,
-      userPasswords,
+      users: usersList,
+      agents: store.agents,
+      activityLogs: store.activityLogs,
+      dailyStats: store.dailyStats,
+      readNotificationIds: store.readNotificationIds,
       nextIds: store.nextIds,
       settings: store.settings,
     };
@@ -271,13 +462,57 @@ function loadStore(): void {
         if (Array.isArray(v)) store.chatHistories.set(k, v);
       }
     }
-    if (parsed.userPasswords && typeof parsed.userPasswords === 'object') {
+    if (Array.isArray(parsed.users) && parsed.users.length > 0) {
+      store.users.clear();
+      for (const u of parsed.users) {
+        if (!u || !u.username) continue;
+        store.users.set(u.username, {
+          username: u.username,
+          password: u.password,
+          passwordHash: u.passwordHash || (u.password ? hashPassword(u.password) : hashPassword('1234')),
+          fullName: u.fullName || u.username,
+          role: u.role === 'admin' ? 'admin' : 'student',
+          email: u.email || `${u.username}@acadex.local`,
+          isActive: u.isActive !== false,
+          createdAt: u.createdAt || new Date().toISOString(),
+          lastLoginAt: u.lastLoginAt || null,
+        });
+      }
+      // Guarantee configured admin account exists
+      const adminUsername = (process.env.ADMIN_USERNAME || 'admin').trim() || 'admin';
+      if (!store.users.has(adminUsername)) {
+        const adminPass = (process.env.ADMIN_PASSCODE || 'acadex-admin').trim() || 'acadex-admin';
+        store.users.set(adminUsername, {
+          username: adminUsername,
+          passwordHash: hashPassword(adminPass),
+          fullName: 'مدير الأكاديمية',
+          role: 'admin',
+          email: 'admin@acadex.local',
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          lastLoginAt: null,
+        });
+      }
+    } else if (parsed.userPasswords && typeof parsed.userPasswords === 'object') {
       for (const [username, pw] of Object.entries(parsed.userPasswords)) {
         const account = store.users.get(username);
         if (account && typeof pw === 'string' && pw) {
-          account.password = pw;
+          account.passwordHash = hashPassword(pw);
+          delete account.password;
         }
       }
+    }
+    if (Array.isArray(parsed.agents) && parsed.agents.length > 0) {
+      store.agents = parsed.agents;
+    }
+    if (Array.isArray(parsed.activityLogs)) {
+      store.activityLogs = parsed.activityLogs;
+    }
+    if (parsed.dailyStats && typeof parsed.dailyStats === 'object') {
+      store.dailyStats = parsed.dailyStats;
+    }
+    if (Array.isArray(parsed.readNotificationIds)) {
+      store.readNotificationIds = parsed.readNotificationIds;
     }
     if (parsed.nextIds) {
       store.nextIds = {
@@ -286,6 +521,14 @@ function loadStore(): void {
         approval: Number(parsed.nextIds.approval ?? 1),
         enrollment: Number(parsed.nextIds.enrollment ?? 1),
       };
+    }
+    const maxApprovalId = store.approvals.reduce((max, a) => Math.max(max, Number(a.approval_id || 0)), 0);
+    if (store.nextIds.approval <= maxApprovalId) {
+      store.nextIds.approval = maxApprovalId + 1;
+    }
+    const maxEnrollmentId = store.enrollments.reduce((max, e) => Math.max(max, Number(e.enrollment_id || 0)), 0);
+    if (store.nextIds.enrollment <= maxEnrollmentId) {
+      store.nextIds.enrollment = maxEnrollmentId + 1;
     }
     if (parsed.settings) {
       store.settings = {
@@ -304,7 +547,7 @@ function loadStore(): void {
 
 loadStore();
 
-export function resetStore(): void {
+export function resetStore(actor = 'admin'): void {
   store.courses = createInitialCourses();
   store.sections = createInitialSections();
   store.students = createInitialStudents();
@@ -318,6 +561,16 @@ export function resetStore(): void {
     approval: 1,
     enrollment: 1,
   };
+  recordActivity(
+    {
+      type: 'settings',
+      title: 'إعادة ضبط قاعدة البيانات الأكاديمية',
+      description: 'تمت استعادة الدورات والشُعب والبيانات الافتراضية الثمانية.',
+      actor,
+      severity: 'warning',
+    },
+    false,
+  );
   saveStore();
 }
 
@@ -326,11 +579,15 @@ export function getOrCreateUserChat(username: string, _role: 'admin' | 'student'
   if (existing && existing.length > 0) {
     return existing;
   }
+  const defaultAgent = store.agents.find((a) => a.status === 'active') || store.agents[0];
   const initial: ChatMessage[] = [
     {
       role: 'assistant',
       content: 'أهلاً، أنا Acadex، مساعدك الأكاديمي الذكي، هنا لأجعل رحلتك الجامعية أسهل وأكثر تنظيماً.',
       logs: [],
+      agentId: defaultAgent?.id || 'acadex-main',
+      agentName: defaultAgent?.name || 'المساعد الأكاديمي Acadex',
+      createdAt: new Date().toISOString(),
     },
   ];
   store.chatHistories.set(username, initial);

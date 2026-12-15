@@ -1,7 +1,10 @@
+export type AppLanguage = 'ar' | 'en';
+
 export interface UserSession {
   username: string;
   role: 'admin' | 'student';
   email: string;
+  fullName?: string;
 }
 
 export interface Course {
@@ -57,6 +60,9 @@ export interface Approval {
   summary_ar: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   created_at: string;
+  updated_at?: string;
+  submitted_by?: string;
+  note?: string;
 }
 
 export interface Enrollment {
@@ -92,6 +98,9 @@ export interface ChatMessage {
   logs: ToolLogEntry[];
   sources?: GroundingSource[];
   searchQueries?: string[];
+  agentId?: string;
+  agentName?: string;
+  createdAt?: string;
 }
 
 export interface MenuLabels {
@@ -110,6 +119,15 @@ export interface AcademySettings {
   menu_labels: MenuLabels;
 }
 
+export interface PublicAgentOption {
+  id: string;
+  name: string;
+  roleTitle: string;
+  description: string;
+  status: 'active' | 'paused';
+  isDefault: boolean;
+}
+
 export interface AppStatePayload {
   courses: Course[];
   sections: JoinedSection[];
@@ -119,4 +137,138 @@ export interface AppStatePayload {
   savedCourses: string[];
   settings: AcademySettings;
   chatMessages: ChatMessage[];
+  agents?: PublicAgentOption[];
+}
+
+export type AdminSectionId =
+  | 'dashboard'
+  | 'users'
+  | 'agents'
+  | 'conversations'
+  | 'academic'
+  | 'analytics'
+  | 'notifications'
+  | 'activity'
+  | 'settings';
+
+export interface AdminUserRecord {
+  username: string;
+  fullName: string;
+  role: 'admin' | 'student';
+  email: string;
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AiAgentRecord {
+  id: string;
+  name: string;
+  roleTitle: string;
+  description: string;
+  systemPrompt: string;
+  model: string;
+  status: 'active' | 'paused';
+  conversationsCount: number;
+  messagesCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  isDefault?: boolean;
+}
+
+export interface AdminConversationMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  agentName?: string;
+  createdAt?: string;
+  logsCount: number;
+}
+
+export interface AdminConversation {
+  username: string;
+  fullName: string;
+  email: string;
+  role: 'admin' | 'student';
+  messagesCount: number;
+  userMessagesCount: number;
+  agentName: string;
+  lastMessageAt: string | null;
+  messages: AdminConversationMessage[];
+}
+
+export type ActivityCategory = 'user' | 'agent' | 'settings' | 'chat' | 'system' | 'academic';
+export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
+
+export interface ActivityLogEntry {
+  id: string;
+  type: ActivityCategory;
+  title: string;
+  description: string;
+  actor: string;
+  severity: ActivitySeverity;
+  createdAt: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  title: string;
+  message: string;
+  severity: 'info' | 'warning' | 'error' | 'success';
+  category: 'system' | 'academic' | 'user' | 'agent';
+  createdAt: string;
+  read: boolean;
+  targetSection: AdminSectionId;
+}
+
+export interface WeeklyActivityPoint {
+  date: string;
+  label: string;
+  logins: number;
+  conversations: number;
+  messages: number;
+  actions: number;
+}
+
+export interface AgentUsageMetric {
+  id: string;
+  name: string;
+  roleTitle: string;
+  status: 'active' | 'paused';
+  conversationsCount: number;
+  messagesCount: number;
+  sharePct: number;
+}
+
+export interface AdminDashboardPayload {
+  ok: boolean;
+  generatedAt: string;
+  stats: {
+    totalUsers: number;
+    activeUsers: number;
+    totalAgents: number;
+    activeAgents: number;
+    totalConversations: number;
+    activeConversations: number;
+    totalMessages: number;
+    pendingApprovals: number;
+    totalCourses: number;
+    totalEnrollments: number;
+  };
+  systemHealth: {
+    status: 'healthy' | 'warning' | 'degraded';
+    label: string;
+    apiKeyConfigured: boolean;
+    uptimeSeconds: number;
+    storageStatus: string;
+    recentErrorsCount: number;
+  };
+  weeklyActivity: WeeklyActivityPoint[];
+  agentUsage: AgentUsageMetric[];
+  users: AdminUserRecord[];
+  agents: AiAgentRecord[];
+  conversations: AdminConversation[];
+  notifications: AdminNotification[];
+  activityLogs: ActivityLogEntry[];
+  approvals?: Approval[];
+  enrollments?: Enrollment[];
 }

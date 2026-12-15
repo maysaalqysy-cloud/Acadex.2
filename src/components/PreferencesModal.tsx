@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Clock,
+  Globe,
   Heart,
   Info,
   KeyRound,
@@ -16,7 +17,15 @@ import {
   Table as TableIcon,
   UserCheck,
 } from 'lucide-react';
-import type { AcademySettings, UserSession } from '../types';
+import type { AcademySettings, AppLanguage, UserSession } from '../types';
+import {
+  formatNumber,
+  localizeAcademyPolicy,
+  localizeGov,
+  localizeLevel,
+  localizeServerMessage,
+  localizeStudyMode,
+} from '../utils/i18n';
 
 interface PreferencesModalProps {
   open: boolean;
@@ -38,6 +47,8 @@ interface PreferencesModalProps {
   onToggleLaptop: (val: boolean) => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  lang: AppLanguage;
+  onToggleLang: () => void;
   coursesViewMode: 'grid' | 'table' | 'chart';
   onChangeCoursesViewMode: (mode: 'grid' | 'table' | 'chart') => void;
   coursesSavedOnly: boolean;
@@ -70,6 +81,8 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
   onToggleLaptop,
   isDark,
   onToggleTheme,
+  lang,
+  onToggleLang,
   coursesViewMode,
   onChangeCoursesViewMode,
   coursesSavedOnly,
@@ -81,6 +94,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
 }) => {
   const [academyNameDraft, setAcademyNameDraft] = useState(settings.academy_name);
   const [expandedPref, setExpandedPref] = useState<'gov' | 'mode' | 'opts' | 'admin' | null>(null);
+  const isEn = lang === 'en';
 
   useEffect(() => {
     setAcademyNameDraft(settings.academy_name);
@@ -109,7 +123,9 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
 
         {/* Account & Login Switcher Section */}
         <section className="space-y-2.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">الحساب وتسجيل الدخول</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            {isEn ? 'Account & Sign In' : 'الحساب وتسجيل الدخول'}
+          </h3>
           <div className="rounded-3xl bg-[#EEF5FF] dark:bg-[#0A1F55]/85 border border-blue-300/70 dark:border-blue-400/20 divide-y divide-blue-200/70 dark:divide-blue-400/15 shadow-sm overflow-hidden">
             <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -122,7 +138,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       {user.username}
                     </span>
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#C8DFFF] dark:bg-blue-500/25 text-[#0E3A9E] dark:text-[#60A5FA]">
-                      {isAdmin ? 'حساب الإدارة' : 'حساب المتدرب'}
+                      {isAdmin ? (isEn ? 'Admin Account' : 'حساب الإدارة') : isEn ? 'Student Account' : 'حساب المتدرب'}
                     </span>
                   </div>
                   <div className="text-xs text-slate-600 dark:text-blue-200/75 mt-0.5 font-mono">
@@ -136,7 +152,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                 className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-rose-100 hover:bg-rose-600 text-rose-700 hover:text-white dark:bg-rose-500/20 dark:hover:bg-rose-600 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>تسجيل الخروج</span>
+                <span>{isEn ? 'Sign Out' : 'تسجيل الخروج'}</span>
               </button>
             </div>
 
@@ -144,16 +160,22 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="w-full min-h-[54px] px-4 py-2.5 flex items-center justify-between gap-3 text-right hover:bg-[#DCEBFF]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                className={`w-full min-h-[54px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                  isEn ? 'text-left' : 'text-right'
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                     <ArrowLeftRight className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">تسجيل الدخول وتبديل الحساب</div>
-                    <div className="text-xs text-slate-600 dark:text-blue-200/75 mt-0.5">
-                      بدّل فوراً بين المتدرب والإدارة أو سجّل الدخول بحساب آخر
+                    <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                      {isEn ? 'Sign In & Switch Account' : 'تسجيل الدخول وتبديل الحساب'}
+                    </div>
+                    <div className="text-xs text-slate-600 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                      {isEn
+                        ? 'Switch instantly between student and admin or sign in with another account'
+                        : 'بدّل فوراً بين المتدرب والإدارة أو سجّل الدخول بحساب آخر'}
                     </div>
                   </div>
                 </div>
@@ -164,23 +186,31 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
 
         {/* Preferences Grouped List */}
         <section className="space-y-2.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">التفضيلات والإعدادات</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            {isEn ? 'Preferences & Settings' : 'التفضيلات والإعدادات'}
+          </h3>
           <div className="rounded-3xl bg-[#EEF5FF] dark:bg-[#0A1F55]/85 border border-blue-300/70 dark:border-blue-400/20 divide-y divide-blue-200/70 dark:divide-blue-400/15 shadow-sm overflow-hidden">
             {/* Row 1: Branch / Governorate */}
             <div>
               <button
                 type="button"
                 onClick={() => setExpandedPref(expandedPref === 'gov' ? null : 'gov')}
-                className="w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 text-right hover:bg-[#DCEBFF]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                className={`w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                  isEn ? 'text-left' : 'text-right'
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                     <MapPin className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">الفرع / المحافظة</div>
-                    <div className="text-xs text-slate-500 dark:text-blue-200/75 mt-0.5">
-                      الاختيار الحالي: {selectedGov}
+                    <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                      {isEn ? 'Branch / Governorate' : 'الفرع / المحافظة'}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                      {isEn
+                        ? `Current selection: ${localizeGov(selectedGov, lang)}`
+                        : `الاختيار الحالي: ${selectedGov}`}
                     </div>
                   </div>
                 </div>
@@ -192,13 +222,13 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       key={gov}
                       type="button"
                       onClick={() => onChangeGov(gov)}
-                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white ${
                         selectedGov === gov
-                          ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] border-blue-300/40 text-white'
+                          ? 'bg-[#C8DFFF] dark:bg-[#103896] border-[#2B82FF] text-[#0E3A9E] dark:text-white'
                           : 'bg-[#DCEBFF] dark:bg-[#05143B] border-blue-200 dark:border-blue-400/20 text-slate-700 dark:text-blue-100'
                       }`}
                     >
-                      {gov}
+                      {localizeGov(gov, lang)}
                     </button>
                   ))}
                 </div>
@@ -210,16 +240,22 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
               <button
                 type="button"
                 onClick={() => setExpandedPref(expandedPref === 'mode' ? null : 'mode')}
-                className="w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 text-right hover:bg-[#DCEBFF]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                className={`w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                  isEn ? 'text-left' : 'text-right'
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                     <Clock className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">الفترة التدريبية</div>
-                    <div className="text-xs text-slate-500 dark:text-blue-200/75 mt-0.5">
-                      الفترة المفضلة: {studyMode}
+                    <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                      {isEn ? 'Study Period' : 'الفترة التدريبية'}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                      {isEn
+                        ? `Preferred period: ${localizeStudyMode(studyMode, lang)}`
+                        : `الفترة المفضلة: ${studyMode}`}
                     </div>
                   </div>
                 </div>
@@ -231,13 +267,13 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       key={mode}
                       type="button"
                       onClick={() => onChangeStudyMode(mode)}
-                      className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                      className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white ${
                         studyMode === mode
-                          ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] border-blue-300/40 text-white'
+                          ? 'bg-[#C8DFFF] dark:bg-[#103896] border-[#2B82FF] text-[#0E3A9E] dark:text-white'
                           : 'bg-[#DCEBFF] dark:bg-[#05143B] border-blue-200 dark:border-blue-400/20 text-slate-700 dark:text-blue-100'
                       }`}
                     >
-                      {mode}
+                      {localizeStudyMode(mode, lang)}
                     </button>
                   ))}
                 </div>
@@ -249,16 +285,22 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
               <button
                 type="button"
                 onClick={() => setExpandedPref(expandedPref === 'opts' ? null : 'opts')}
-                className="w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 text-right hover:bg-[#DCEBFF]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                className={`w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                  isEn ? 'text-left' : 'text-right'
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">خيارات الدورة الإضافية</div>
-                    <div className="text-xs text-slate-500 dark:text-blue-200/75 mt-0.5">
-                      الشهادة المعتمدة · تقسيط الرسوم · توفر اللابتوب
+                    <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                      {isEn ? 'Additional Course Options' : 'خيارات الدورة الإضافية'}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                      {isEn
+                        ? 'Accredited certificate · Fee installments · Laptop availability'
+                        : 'الشهادة المعتمدة · تقسيط الرسوم · توفر اللابتوب'}
                     </div>
                   </div>
                 </div>
@@ -272,7 +314,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       onChange={(e) => onToggleCertificate(e.target.checked)}
                       className="accent-[#2B82FF] w-4 h-4"
                     />
-                    <span>شهادة إتمام معتمدة</span>
+                    <span>{isEn ? 'Accredited completion certificate' : 'شهادة إتمام معتمدة'}</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-blue-100 cursor-pointer min-h-[34px]">
                     <input
@@ -281,7 +323,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       onChange={(e) => onToggleInstallment(e.target.checked)}
                       className="accent-[#2B82FF] w-4 h-4"
                     />
-                    <span>تقسيط رسوم الدورة</span>
+                    <span>{isEn ? 'Course fee installments' : 'تقسيط رسوم الدورة'}</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-blue-100 cursor-pointer min-h-[34px]">
                     <input
@@ -290,7 +332,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       onChange={(e) => onToggleLaptop(e.target.checked)}
                       className="accent-[#2B82FF] w-4 h-4"
                     />
-                    <span>لدي جهاز لابتوب للتدريب</span>
+                    <span>{isEn ? 'I have a laptop for training' : 'لدي جهاز لابتوب للتدريب'}</span>
                   </label>
                 </div>
               )}
@@ -300,20 +342,55 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
             <button
               type="button"
               onClick={onToggleTheme}
-              className="w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 text-right hover:bg-[#DCEBFF]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              className={`w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                isEn ? 'text-left' : 'text-right'
+              }`}
             >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                   {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">مظهر المنصة</div>
-                  <div className="text-xs text-slate-600 dark:text-blue-200/75 mt-0.5">
-                    المظهر الحالي: {isDark ? 'الأزرق الليلي' : 'الأزرق الفاتح'}
+                  <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                    {isEn ? 'Platform Theme' : 'مظهر المنصة'}
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                    {isEn
+                      ? `Current theme: ${isDark ? 'Night Blue' : 'Light Blue'}`
+                      : `المظهر الحالي: ${isDark ? 'الأزرق الليلي' : 'الأزرق الفاتح'}`}
                   </div>
                 </div>
               </div>
-              <span className="px-3 py-1 rounded-full bg-[#C8DFFF] dark:bg-white/15 text-xs font-semibold text-[#0E3A9E] dark:text-white">تبديل</span>
+              <span className="px-3 py-1 rounded-full bg-[#C8DFFF] dark:bg-white/15 group-hover:bg-white/20 group-hover:text-white text-xs font-semibold text-[#0E3A9E] dark:text-white shrink-0 transition-colors">
+                {isEn ? 'Switch' : 'تبديل'}
+              </span>
+            </button>
+
+            {/* Row 4b: Language Switcher */}
+            <button
+              type="button"
+              onClick={onToggleLang}
+              aria-label={isEn ? 'Switch language to Arabic' : 'تغيير اللغة إلى الإنجليزية'}
+              className={`w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                isEn ? 'text-left' : 'text-right'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                  <Globe className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                    {isEn ? 'Platform Language' : 'لغة المنصة'}
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                    {isEn ? 'Current language: English (LTR)' : 'اللغة الحالية: العربية (RTL)'}
+                  </div>
+                </div>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-[#C8DFFF] dark:bg-white/15 group-hover:bg-white/20 group-hover:text-white text-xs font-bold text-[#0E3A9E] dark:text-white shrink-0 transition-colors">
+                {isEn ? 'العربية' : 'English'}
+              </span>
             </button>
 
             {/* Row 5: Courses View Mode & Saved Filter */}
@@ -323,9 +400,13 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                   <LayoutGrid className="w-3.5 h-3.5" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">طريقة عرض الدورات</div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    {isEn ? 'Courses View Mode' : 'طريقة عرض الدورات'}
+                  </div>
                   <div className="text-xs text-slate-600 dark:text-blue-200/75 mt-0.5">
-                    بطاقات، جدول كامل، السعة، أو المحفوظة فقط
+                    {isEn
+                      ? 'Cards, full table, capacity chart, or saved only'
+                      : 'بطاقات، جدول كامل، السعة، أو المحفوظة فقط'}
                   </div>
                 </div>
               </div>
@@ -340,44 +421,48 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                   }`}
                 >
                   <Heart className={`w-3.5 h-3.5 ${coursesSavedOnly ? 'fill-current' : ''}`} />
-                  <span>المحفوظة ({savedCoursesCount})</span>
+                  <span>
+                    {isEn
+                      ? `Saved (${formatNumber(savedCoursesCount, lang)})`
+                      : `المحفوظة (${savedCoursesCount})`}
+                  </span>
                 </button>
                 <div className="inline-flex items-center p-1 rounded-full bg-[#DCEBFF] dark:bg-[#05143B] border border-blue-300/80 dark:border-blue-400/20">
                   <button
                     type="button"
                     onClick={() => onChangeCoursesViewMode('grid')}
-                    className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all cursor-pointer ${
+                    className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all cursor-pointer hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white ${
                       coursesViewMode === 'grid'
-                        ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                        : 'text-slate-600 dark:text-blue-100/75 hover:text-[#1565FF] dark:hover:text-white'
+                        ? 'bg-white dark:bg-[#103896] text-[#0E3A9E] dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-blue-100/75'
                     }`}
                   >
                     <LayoutGrid className="w-3 h-3" />
-                    <span>بطاقات</span>
+                    <span>{isEn ? 'Cards' : 'بطاقات'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeCoursesViewMode('table')}
-                    className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all cursor-pointer ${
+                    className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all cursor-pointer hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white ${
                       coursesViewMode === 'table'
-                        ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                        : 'text-slate-600 dark:text-blue-100/75 hover:text-[#1565FF] dark:hover:text-white'
+                        ? 'bg-white dark:bg-[#103896] text-[#0E3A9E] dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-blue-100/75'
                     }`}
                   >
                     <TableIcon className="w-3 h-3" />
-                    <span>جدول كامل</span>
+                    <span>{isEn ? 'Table' : 'جدول كامل'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeCoursesViewMode('chart')}
-                    className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all cursor-pointer ${
+                    className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition-all cursor-pointer hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white ${
                       coursesViewMode === 'chart'
-                        ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                        : 'text-slate-600 dark:text-blue-100/75 hover:text-[#1565FF] dark:hover:text-white'
+                        ? 'bg-white dark:bg-[#103896] text-[#0E3A9E] dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-blue-100/75'
                     }`}
                   >
                     <BarChart3 className="w-3 h-3" />
-                    <span>السعة</span>
+                    <span>{isEn ? 'Capacity' : 'السعة'}</span>
                   </button>
                 </div>
               </div>
@@ -389,16 +474,22 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedPref(expandedPref === 'admin' ? null : 'admin')}
-                  className="w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 text-right hover:bg-[#DCEBFF]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  className={`w-full min-h-[56px] px-4 py-2.5 flex items-center justify-between gap-3 group hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:text-white transition-all cursor-pointer ${
+                    isEn ? 'text-left' : 'text-right'
+                  }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] group-hover:bg-white/15 group-hover:border-white/25 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                       <RefreshCw className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <div className="text-sm font-bold text-slate-900 dark:text-white">تحكم الإدارة السريع</div>
-                      <div className="text-xs text-slate-500 dark:text-blue-200/75 mt-0.5">
-                        تعديل اسم الأكاديمية أو إعادة بناء البيانات
+                      <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-white transition-colors">
+                        {isEn ? 'Quick Admin Controls' : 'تحكم الإدارة السريع'}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-blue-200/75 group-hover:text-blue-100/80 mt-0.5 transition-colors">
+                        {isEn
+                          ? 'Update academy name or rebuild default database'
+                          : 'تعديل اسم الأكاديمية أو إعادة بناء البيانات'}
                       </div>
                     </div>
                   </div>
@@ -415,21 +506,21 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onUpdateAcademyName(academyNameDraft)}
-                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white text-xs font-semibold cursor-pointer"
+                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#DCEBFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#0E3A9E] dark:text-white hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white transition-all text-xs font-semibold cursor-pointer"
                       >
-                        حفظ الاسم
+                        {isEn ? 'Save Name' : 'حفظ الاسم'}
                       </button>
                       <button
                         type="button"
                         onClick={onResetDb}
-                        className="min-h-[38px] px-4 py-1.5 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#DCEBFF] dark:bg-transparent text-xs font-medium text-slate-700 dark:text-blue-100 hover:bg-[#C8DFFF] dark:hover:bg-white/10 cursor-pointer"
+                        className="min-h-[38px] px-4 py-1.5 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#DCEBFF] dark:bg-transparent text-xs font-medium text-slate-700 dark:text-blue-100 hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white transition-all cursor-pointer"
                       >
-                        إعادة بناء البيانات
+                        {isEn ? 'Reset Database' : 'إعادة بناء البيانات'}
                       </button>
                     </div>
                     {sidebarNotice && (
                       <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/50 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                        {sidebarNotice}
+                        {localizeServerMessage(sidebarNotice, lang)}
                       </div>
                     )}
                   </div>
@@ -441,16 +532,20 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
 
         {/* Support & Reference Info List */}
         <section className="space-y-2.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">الدعم والمعلومات</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            {isEn ? 'Support & Information' : 'الدعم والمعلومات'}
+          </h3>
           <div className="rounded-3xl bg-[#EEF5FF] dark:bg-[#0A1F55]/85 border border-blue-300/70 dark:border-blue-400/20 divide-y divide-blue-200/70 dark:divide-blue-400/15 shadow-sm">
             <div className="px-4 py-3.5 flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-[#C8DFFF] dark:bg-[#061847] border border-blue-200/80 dark:border-blue-300/25 text-[#1565FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
                 <KeyRound className="w-3.5 h-3.5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-slate-900 dark:text-white">أكواد المتدربين للتجربة</div>
+                <div className="text-sm font-bold text-slate-900 dark:text-white">
+                  {isEn ? 'Demo Trainee Codes' : 'أكواد المتدربين للتجربة'}
+                </div>
                 <div className="text-xs text-slate-500 dark:text-blue-200/75 mt-0.5 font-mono">
-                  STU-101 (متوسط) · STU-102 (مبتدئ) · STU-103 (متقدم)
+                  STU-101 ({localizeLevel('متوسط', lang)}) · STU-102 ({localizeLevel('مبتدئ', lang)}) · STU-103 ({localizeLevel('متقدم', lang)})
                 </div>
               </div>
             </div>
@@ -460,9 +555,11 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                 <Info className="w-3.5 h-3.5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-slate-900 dark:text-white">سياسة الأكاديمية</div>
+                <div className="text-sm font-bold text-slate-900 dark:text-white">
+                  {isEn ? 'Academy Policy' : 'سياسة الأكاديمية'}
+                </div>
                 <div className="text-xs text-slate-500 dark:text-blue-200/75 mt-0.5 leading-relaxed">
-                  {settings.academy_policy}
+                  {localizeAcademyPolicy(settings.academy_policy, lang)}
                 </div>
               </div>
             </div>

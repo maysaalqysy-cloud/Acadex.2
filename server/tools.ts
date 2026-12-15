@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
-import { store, saveStore } from './store.ts';
+import { recordActivity, saveStore, store } from './store.ts';
 
 export function searchCoursesAndSections(keyword: string = '') {
   const raw = String(keyword || '').trim().toLowerCase();
@@ -140,26 +140,63 @@ export function createApprovalRequest(
   sectionId: number,
   proposedFeeJod: number,
   summaryAr: string,
+  options?: { submittedBy?: string; note?: string },
 ) {
-  const approvalId = store.nextIds.approval++;
   const normalizedCode = String(studentCode || '').trim().toUpperCase();
+  const numericSectionId = Number(sectionId);
+  const existingPending = store.approvals.find(
+    (a) =>
+      a.student_code === normalizedCode &&
+      a.section_id === numericSectionId &&
+      a.status === 'PENDING',
+  );
+  if (existingPending) {
+    saveStore();
+    return {
+      approval_id: existingPending.approval_id,
+      status: 'PENDING',
+      approval: existingPending,
+      message: `يوجد طلب معلق محفوظ مسبقاً رقم #${existingPending.approval_id} لمدير الأكاديمية.`,
+    };
+  }
 
-  store.approvals.unshift({
+  const approvalId = store.nextIds.approval++;
+  const cleanSubmittedBy = String(options?.submittedBy || '').trim() || normalizedCode;
+  const cleanNote = String(options?.note || '').trim();
+  const createdAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+  const createdRecord = {
     approval_id: approvalId,
     request_type: String(requestType || 'ENROLLMENT'),
     student_code: normalizedCode,
-    section_id: Number(sectionId),
+    section_id: numericSectionId,
     proposed_fee_jod: Number(proposedFeeJod),
     summary_ar: String(summaryAr || ''),
-    status: 'PENDING',
-    created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
-  });
+    status: 'PENDING' as const,
+    created_at: createdAt,
+    updated_at: createdAt,
+    submitted_by: cleanSubmittedBy,
+    ...(cleanNote ? { note: cleanNote } : {}),
+  };
+
+  store.approvals.unshift(createdRecord);
+  recordActivity(
+    {
+      type: 'academic',
+      title: `طلب تسجيل جديد #${approvalId}`,
+      description: String(summaryAr || `طلب تسجيل للمتدرب ${normalizedCode} في الشعبة #${numericSectionId}`),
+      actor: cleanSubmittedBy,
+      severity: 'info',
+    },
+    false,
+  );
   saveStore();
 
   return {
     approval_id: approvalId,
     status: 'PENDING',
-    message: `تم إيقاف التنفيذ النهائي وإنشاء طلب الموافقة رقم #${approvalId} لمدير الأكاديمية.`,
+    approval: createdRecord,
+    message: `تم حفظ وإرسال طلب الموافقة رقم #${approvalId} لمدير الأكاديمية.`,
   };
 }
 
@@ -178,6 +215,7 @@ export function approveAndExecuteSafe(approvalId: number) {
   }
 
   appr.status = 'APPROVED';
+  appr.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
   sec.available_seats -= 1;
 
   const student = store.students.find((s) => s.student_code === appr.student_code);
@@ -197,6 +235,16 @@ export function approveAndExecuteSafe(approvalId: number) {
     receipt_path: receiptPath,
     created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
   });
+  recordActivity(
+    {
+      type: 'academic',
+      title: `اعتماد التسجيل #${enrollmentId}`,
+      description: `تم اعتماد طلب #${approvalId} للمتدرب ${appr.student_code} في ${sec.section_name}.`,
+      actor: 'admin',
+      severity: 'success',
+    },
+    false,
+  );
   saveStore();
 
   return {

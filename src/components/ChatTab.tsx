@@ -1,6 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bot, ChevronDown, ChevronUp, ExternalLink, Globe, RotateCcw, Send, Sparkles, User } from 'lucide-react';
-import type { ChatMessage } from '../types';
+import { Bot, ChevronDown, ChevronUp, ExternalLink, Globe, Send, Sparkles, User } from 'lucide-react';
+import type { AppLanguage, ChatMessage, PublicAgentOption } from '../types';
+import {
+  formatNumber,
+  formatTextNumbers,
+  localizeAgentName,
+  localizeAgentRole,
+  localizeWelcomeMessage,
+} from '../utils/i18n';
 
 interface ChatTabProps {
   isAdmin: boolean;
@@ -8,18 +15,34 @@ interface ChatTabProps {
   onSendMessage: (text: string) => Promise<void>;
   onClearChat: () => Promise<void>;
   sending: boolean;
+  agents?: PublicAgentOption[];
+  selectedAgentId?: string;
+  onSelectAgentId?: (id: string) => void;
+  lang?: AppLanguage;
 }
 
-const QUICK_PROMPTS_STUDENT = [
+const QUICK_PROMPTS_STUDENT_AR = [
   'ما هي الدورات المتاحة حالياً؟',
   'أريد الاستفسار عن وضعي STU-101',
   'كيف أسجل في دورة تطوير الويب؟',
 ];
 
-const QUICK_PROMPTS_ADMIN = [
+const QUICK_PROMPTS_STUDENT_EN = [
+  'What courses are currently available?',
+  'Check my status for STU-101',
+  'How do I register for Web Development?',
+];
+
+const QUICK_PROMPTS_ADMIN_AR = [
   'أعطني ملخص الأكاديمية الحالي',
   'اعرض كافة الدورات والشُعب والمقاعد',
   'افحص حالة الطالب STU-101',
+];
+
+const QUICK_PROMPTS_ADMIN_EN = [
+  'Give me the current academy summary',
+  'List all courses, sections, and seats',
+  'Inspect student STU-101 status',
 ];
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
@@ -66,6 +89,10 @@ export const ChatTab: React.FC<ChatTabProps> = ({
   onSendMessage,
   onClearChat,
   sending,
+  agents = [],
+  selectedAgentId,
+  onSelectAgentId,
+  lang = 'ar',
 }) => {
   const [input, setInput] = useState('');
   const [openLogs, setOpenLogs] = useState<Record<number, boolean>>({});
@@ -83,8 +110,15 @@ export const ChatTab: React.FC<ChatTabProps> = ({
     await onSendMessage(trimmed);
   };
 
-  const quickPrompts = isAdmin ? QUICK_PROMPTS_ADMIN : QUICK_PROMPTS_STUDENT;
+  const quickPrompts = isAdmin
+    ? lang === 'en'
+      ? QUICK_PROMPTS_ADMIN_EN
+      : QUICK_PROMPTS_ADMIN_AR
+    : lang === 'en'
+    ? QUICK_PROMPTS_STUDENT_EN
+    : QUICK_PROMPTS_STUDENT_AR;
   const showQuickPrompts = messages.length <= 1 && !sending;
+  const activeAgent = agents.find((a) => a.id === selectedAgentId) || agents[0];
 
   return (
     <div className="space-y-4">
@@ -95,19 +129,23 @@ export const ChatTab: React.FC<ChatTabProps> = ({
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
-              {isAdmin ? 'مساعد الأكاديمية الإداري' : 'مساعد Acadex الذكي'}
+              {activeAgent?.name
+                ? localizeAgentName(activeAgent.name, lang)
+                : isAdmin
+                ? lang === 'en'
+                  ? 'Academy Admin Assistant'
+                  : 'مساعد الأكاديمية الإداري'
+                : lang === 'en'
+                ? 'Acadex Smart Assistant'
+                : 'مساعد Acadex الذكي'}
             </h2>
+            {activeAgent?.roleTitle && (
+              <p className="text-[11px] text-slate-500 dark:text-blue-200/75">
+                {localizeAgentRole(activeAgent.roleTitle, lang)}
+              </p>
+            )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClearChat}
-          disabled={sending}
-          className="min-h-[38px] px-4 py-2 rounded-full border border-blue-300/80 dark:border-blue-300/25 bg-[#C8DFFF] dark:bg-[#061847]/90 text-xs font-semibold text-[#0E3A9E] dark:text-blue-100 hover:bg-[#B4D3FF] dark:hover:bg-[#0B2568] transition-colors duration-150 flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>محادثة جديدة</span>
-        </button>
       </div>
 
       {/* Professional Chat Box Container */}
@@ -158,14 +196,22 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                       <span className="w-2 h-2 rounded-full bg-[#2B82FF] dark:bg-[#60A5FA] animate-bounce" />
                     </div>
                   ) : (
-                    renderFormattedText(msg.content)
+                    renderFormattedText(
+                      isUser
+                        ? msg.content
+                        : formatTextNumbers(localizeWelcomeMessage(msg.content, lang), lang),
+                    )
                   )}
 
                   {!isUser && msg.sources && msg.sources.length > 0 && (
                     <div className="mt-3 pt-2.5 border-t border-blue-300/60 dark:border-blue-400/20 space-y-2">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0E3A9E] dark:text-[#60A5FA]">
                         <Globe className="w-3.5 h-3.5 shrink-0" />
-                        <span>مصادر Google ({msg.sources.length})</span>
+                        <span>
+                          {lang === 'en'
+                            ? `Google Sources (${formatNumber(msg.sources.length, lang)})`
+                            : `مصادر Google (${msg.sources.length})`}
+                        </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {msg.sources.slice(0, 6).map((src, sIdx) => (
@@ -191,7 +237,11 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                         onClick={() => setOpenLogs((prev) => ({ ...prev, [idx]: !prev[idx] }))}
                         className="flex items-center gap-1.5 text-xs font-medium text-[#1565FF] dark:text-[#60A5FA] hover:underline cursor-pointer tabular-nums"
                       >
-                        <span>سجل استدعاء الأدوات ({msg.logs.length})</span>
+                        <span>
+                          {lang === 'en'
+                            ? `Tool Call Logs (${formatNumber(msg.logs.length, lang)})`
+                            : `سجل استدعاء الأدوات (${msg.logs.length})`}
+                        </span>
                         {logsOpen ? (
                           <ChevronUp className="w-3.5 h-3.5" />
                         ) : (
@@ -231,9 +281,9 @@ export const ChatTab: React.FC<ChatTabProps> = ({
                   key={prompt}
                   type="button"
                   onClick={() => onSendMessage(prompt)}
-                  className="px-3.5 py-2 rounded-full border border-blue-300/80 dark:border-blue-300/25 bg-[#D6E7FF] dark:bg-[#061847]/90 hover:border-[#2B82FF] dark:hover:border-[#60A5FA] text-xs font-medium text-[#0E3A9E] dark:text-blue-100 hover:text-[#1565FF] dark:hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  className="px-3.5 py-2 rounded-full border border-blue-300/80 dark:border-blue-300/25 bg-[#D6E7FF] dark:bg-[#061847]/90 hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 text-xs font-medium text-[#0E3A9E] dark:text-blue-100 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 >
-                  <Sparkles className="w-3 h-3 text-[#2B82FF] dark:text-[#60A5FA] shrink-0" />
+                  <Sparkles className="w-3 h-3 shrink-0" />
                   <span>{prompt}</span>
                 </button>
               ))}
@@ -254,17 +304,21 @@ export const ChatTab: React.FC<ChatTabProps> = ({
               dir="auto"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="اسأل Acadex بالعربية أو English عن الدورات، الشُعب، أو التسجيل..."
+              placeholder={
+                lang === 'en'
+                  ? 'Ask Acadex about courses, sections, or registration...'
+                  : 'اسأل Acadex عن الدورات، الشُعب، أو التسجيل...'
+              }
               disabled={sending}
               className="flex-1 min-h-[40px] px-3 py-1.5 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-blue-200/50 focus:outline-none"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              className="min-h-[38px] px-4 py-2 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 disabled:opacity-40 text-white text-xs sm:text-sm font-bold transition-all duration-150 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-blue-600/30"
+              className="min-h-[38px] px-4 py-2 rounded-full bg-[#DCEBFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#0E3A9E] dark:text-white hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white disabled:opacity-40 text-xs sm:text-sm font-bold transition-all duration-150 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>إرسال</span>
+              <span>{lang === 'en' ? 'Send' : 'إرسال'}</span>
             </button>
           </div>
         </form>

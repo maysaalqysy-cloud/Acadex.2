@@ -13,7 +13,7 @@ import {
   checkStudentStatusAndClash,
   createApprovalRequest,
 } from './tools.ts';
-import { store, type GroundingSource, type ToolLogEntry } from './store.ts';
+import { recordActivity, store, type AiAgentRecord, type GroundingSource, type ToolLogEntry } from './store.ts';
 
 const BASE_SYSTEM_INSTRUCTION = `
 You are "Acadex", the smart academic assistant for the training platform (أنت "Acadex"، المساعد الأكاديمي الذكي للمنصة).
@@ -63,9 +63,18 @@ ${studentLines.join('\n')}
 const WRITE_TOOL_INTENT_REGEX = /(سجلني|أريد التسجيل|اريد التسجيل|احجز|ارفع طلب|طلب تسجيل|طلب موافقة|اعتماد|تأكيد التسجيل|أؤكد|سجل في|التسجيل في|enroll|register|sign up|apply|book|join|submit.*request|request.*approval|approval request|confirm enrollment)/i;
 const FOLLOWUP_CONFIRM_REGEX = /^(نعم|اكد|تأكيد|موافق|تم|اعتمد|سجل|yes|yeah|yep|sure|ok|okay|confirm|proceed|approve|enroll|submit)$/i;
 
+function resolveSelectedAgent(agentId?: string): AiAgentRecord | undefined {
+  if (agentId) {
+    const exact = store.agents.find((a) => a.id === agentId);
+    if (exact) return exact;
+  }
+  return store.agents.find((a) => a.isDefault && a.status === 'active') || store.agents.find((a) => a.status === 'active') || store.agents[0];
+}
+
 function selectFastModelAndThinking(
   userMessage: string,
   chatHistory: ChatTurnInput[] = [],
+  agent?: AiAgentRecord,
 ): {
   model: string;
   thinkingLevel: ThinkingLevel;
@@ -81,20 +90,16 @@ function selectFastModelAndThinking(
     WRITE_TOOL_INTENT_REGEX.test(userMessage) || isConfirmFollowup;
 
   const envOverride = (process.env.ACADEX_MODEL || '').trim();
-  if (envOverride && envOverride !== 'gemini-4-hydrogen') {
-    return {
-      model: envOverride,
-      thinkingLevel:
-        envOverride === 'gemini-3.5-flash-lite'
-          ? ThinkingLevel.MINIMAL
-          : ThinkingLevel.LOW,
-      useTools: needsApprovalTool,
-    };
-  }
+  const preferredModel =
+    (envOverride && envOverride !== 'gemini-4-hydrogen' ? envOverride : '') ||
+    (agent?.model && agent.model !== 'gemini-4-hydrogen' ? agent.model : 'gemini-3.5-flash-lite');
 
   return {
-    model: 'gemini-3.5-flash-lite',
-    thinkingLevel: ThinkingLevel.MINIMAL,
+    model: preferredModel,
+    thinkingLevel:
+      preferredModel === 'gemini-3.5-flash-lite'
+        ? ThinkingLevel.MINIMAL
+        : ThinkingLevel.LOW,
     useTools: needsApprovalTool,
   };
 }
@@ -151,7 +156,12 @@ function getAiClient(apiKey: string): GoogleGenAI {
   return cachedAi;
 }
 
-function executeTool(name: string, rawArgs: Record<string, unknown>, toolLogs: ToolLogEntry[]) {
+function executeTool(
+  name: string,
+  rawArgs: Record<string, unknown>,
+  toolLogs: ToolLogEntry[],
+  actorUsername?: string,
+) {
   let output: unknown;
   try {
     if (name === 'search_courses_and_sections') {
@@ -172,6 +182,7 @@ function executeTool(name: string, rawArgs: Record<string, unknown>, toolLogs: T
         Number(rawArgs.section_id),
         Number(rawArgs.proposed_fee_jod ?? 0),
         String(rawArgs.summary_ar ?? ''),
+        { submittedBy: actorUsername },
       );
     } else {
       output = { error: `Unknown tool: ${name}` };
@@ -258,9 +269,13 @@ function extractGroundingFromResponse(
   }
 }
 
-function buildAgentConfig(useTools: boolean, thinkingLevel: ThinkingLevel) {
+function buildAgentConfig(useTools: boolean, thinkingLevel: ThinkingLevel, agent?: AiAgentRecord) {
+  const baseInstruction = buildSystemInstructionWithLiveCatalog();
+  const agentDirective = agent
+    ? `\n\nدور الوكيل المحدد (${agent.name} - ${agent.roleTitle}):\n${agent.systemPrompt}`
+    : '';
   return {
-    systemInstruction: buildSystemInstructionWithLiveCatalog(),
+    systemInstruction: baseInstruction + agentDirective,
     ...(useTools ? { tools: [{ functionDeclarations: TOOL_DECLARATIONS }] } : {}),
     thinkingConfig: { thinkingLevel },
   };
@@ -271,6 +286,8 @@ export interface AgentRunResult {
   tool_logs: ToolLogEntry[];
   sources: GroundingSource[];
   searchQueries: string[];
+  agentId?: string;
+  agentName?: string;
   error?: string;
 }
 
@@ -278,32 +295,62 @@ export async function runAcadexAgentStream(
   userMessage: string,
   chatHistory: ChatTurnInput[] = [],
   onDelta: (delta: string) => void,
+  agentId?: string,
+  actorUsername?: string,
 ): Promise<AgentRunResult> {
   const toolLogs: ToolLogEntry[] = [];
   const sourcesMap = new Map<string, GroundingSource>();
   const queriesSet = new Set<string>();
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const selectedAgent = resolveSelectedAgent(agentId);
 
-  if (!apiKey) {
-    const reply =
-      'مفتاح `GEMINI_API_KEY` غير مهيأ حالياً في إعدادات البيئة (**Settings > Secrets**). يرجى إضافته لتفعيل ردود الوكيل الذكي.';
+  if (selectedAgent && selectedAgent.status === 'paused') {
+    const reply = `الوكيل "${selectedAgent.name}" متوقف مؤقتاً من لوحة تحكم المسؤول. يرجى تفعيله أو اختيار وكيل نشط آخر.`;
     onDelta(reply);
     return {
       reply,
       tool_logs: toolLogs,
       sources: [],
       searchQueries: [],
+      agentId: selectedAgent.id,
+      agentName: selectedAgent.name,
+      error: 'AGENT_PAUSED',
+    };
+  }
+
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+
+  if (!apiKey) {
+    const reply =
+      'مفتاح `GEMINI_API_KEY` غير مهيأ حالياً في إعدادات البيئة (**Settings > Secrets**). يرجى إضافته لتفعيل ردود الوكيل الذكي.';
+    onDelta(reply);
+    recordActivity(
+      {
+        type: 'system',
+        title: 'تعذر تشغيل الوكيل الذكي',
+        description: 'مفتاح GEMINI_API_KEY غير مضبوط في متغيرات البيئة.',
+        actor: 'system',
+        severity: 'error',
+      },
+      false,
+    );
+    return {
+      reply,
+      tool_logs: toolLogs,
+      sources: [],
+      searchQueries: [],
+      agentId: selectedAgent?.id,
+      agentName: selectedAgent?.name,
       error: 'MISSING_API_KEY',
     };
   }
 
-  const { model, thinkingLevel, useTools } = selectFastModelAndThinking(userMessage, chatHistory);
+  const { model, thinkingLevel, useTools } = selectFastModelAndThinking(userMessage, chatHistory, selectedAgent);
 
   try {
     const ai = getAiClient(apiKey);
     const contents = buildValidContents(chatHistory, userMessage);
 
-    const config = buildAgentConfig(useTools, thinkingLevel);
+    const config = buildAgentConfig(useTools, thinkingLevel, selectedAgent);
 
     const maxSteps = 5;
     let step = 0;
@@ -358,7 +405,7 @@ export async function runAcadexAgentStream(
       for (const fc of collectedCalls) {
         const fnName = fc.name || '';
         const fnArgs = (fc.args || {}) as Record<string, unknown>;
-        const result = executeTool(fnName, fnArgs, toolLogs);
+        const result = executeTool(fnName, fnArgs, toolLogs, actorUsername);
         toolResponseParts.push({
           functionResponse: {
             id: fc.id,
@@ -378,26 +425,51 @@ export async function runAcadexAgentStream(
     const searchQueries = Array.from(queriesSet);
 
     const finalText = fullText.trim();
+    if (selectedAgent) {
+      selectedAgent.messagesCount += 1;
+      selectedAgent.lastUsedAt = new Date().toISOString();
+    }
     if (!finalText) {
       const fallback = 'تمت المعالجة، ولكن لم يصل رد نصي من النموذج. يرجى إعادة المحاولة.';
       onDelta(fallback);
-      return { reply: fallback, tool_logs: toolLogs, sources, searchQueries };
+      return {
+        reply: fallback,
+        tool_logs: toolLogs,
+        sources,
+        searchQueries,
+        agentId: selectedAgent?.id,
+        agentName: selectedAgent?.name,
+      };
     }
     return {
       reply: finalText,
       tool_logs: toolLogs,
       sources,
       searchQueries,
+      agentId: selectedAgent?.id,
+      agentName: selectedAgent?.name,
     };
   } catch (err) {
     const { msg, friendlyReply } = formatAgentError(err);
     toolLogs.push({ api_error: msg });
+    recordActivity(
+      {
+        type: 'system',
+        title: 'خطأ في استجابة الوكيل الذكي',
+        description: msg.slice(0, 180),
+        actor: 'system',
+        severity: 'error',
+      },
+      false,
+    );
     onDelta(friendlyReply);
     return {
       reply: friendlyReply,
       tool_logs: toolLogs,
       sources: [],
       searchQueries: [],
+      agentId: selectedAgent?.id,
+      agentName: selectedAgent?.name,
       error: msg,
     };
   }
@@ -406,10 +478,26 @@ export async function runAcadexAgentStream(
 export async function runAcadexAgent(
   userMessage: string,
   chatHistory: ChatTurnInput[] = [],
+  agentId?: string,
+  actorUsername?: string,
 ): Promise<AgentRunResult> {
   const toolLogs: ToolLogEntry[] = [];
   const sourcesMap = new Map<string, GroundingSource>();
   const queriesSet = new Set<string>();
+  const selectedAgent = resolveSelectedAgent(agentId);
+
+  if (selectedAgent && selectedAgent.status === 'paused') {
+    return {
+      reply: `الوكيل "${selectedAgent.name}" متوقف مؤقتاً من لوحة تحكم المسؤول.`,
+      tool_logs: toolLogs,
+      sources: [],
+      searchQueries: [],
+      agentId: selectedAgent.id,
+      agentName: selectedAgent.name,
+      error: 'AGENT_PAUSED',
+    };
+  }
+
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
 
   if (!apiKey) {
@@ -418,17 +506,19 @@ export async function runAcadexAgent(
       tool_logs: toolLogs,
       sources: [],
       searchQueries: [],
+      agentId: selectedAgent?.id,
+      agentName: selectedAgent?.name,
       error: 'MISSING_API_KEY',
     };
   }
 
-  const { model, thinkingLevel, useTools } = selectFastModelAndThinking(userMessage, chatHistory);
+  const { model, thinkingLevel, useTools } = selectFastModelAndThinking(userMessage, chatHistory, selectedAgent);
 
   try {
     const ai = getAiClient(apiKey);
     const contents = buildValidContents(chatHistory, userMessage);
 
-    const config = buildAgentConfig(useTools, thinkingLevel);
+    const config = buildAgentConfig(useTools, thinkingLevel, selectedAgent);
 
     let response = await ai.models.generateContent({
       model,
@@ -450,7 +540,7 @@ export async function runAcadexAgent(
       for (const fc of response.functionCalls) {
         const fnName = fc.name || '';
         const fnArgs = (fc.args || {}) as Record<string, unknown>;
-        const result = executeTool(fnName, fnArgs, toolLogs);
+        const result = executeTool(fnName, fnArgs, toolLogs, actorUsername);
         toolResponseParts.push({
           functionResponse: {
             id: fc.id,
@@ -473,21 +563,39 @@ export async function runAcadexAgent(
       extractGroundingFromResponse(response, sourcesMap, queriesSet);
     }
 
+    if (selectedAgent) {
+      selectedAgent.messagesCount += 1;
+      selectedAgent.lastUsedAt = new Date().toISOString();
+    }
     const finalText = (response.text || '').trim();
     return {
       reply: finalText || 'تمت المعالجة، ولكن لم يصل رد نصي من النموذج. يرجى إعادة المحاولة.',
       tool_logs: toolLogs,
       sources: Array.from(sourcesMap.values()),
       searchQueries: Array.from(queriesSet),
+      agentId: selectedAgent?.id,
+      agentName: selectedAgent?.name,
     };
   } catch (err) {
     const { msg, friendlyReply } = formatAgentError(err);
     toolLogs.push({ api_error: msg });
+    recordActivity(
+      {
+        type: 'system',
+        title: 'خطأ في استجابة الوكيل الذكي',
+        description: msg.slice(0, 180),
+        actor: 'system',
+        severity: 'error',
+      },
+      false,
+    );
     return {
       reply: friendlyReply,
       tool_logs: toolLogs,
       sources: [],
       searchQueries: [],
+      agentId: selectedAgent?.id,
+      agentName: selectedAgent?.name,
       error: msg,
     };
   }

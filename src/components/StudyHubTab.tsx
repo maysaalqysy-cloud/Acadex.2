@@ -15,10 +15,20 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { Course } from '../types';
+import type { AppLanguage, Course } from '../types';
+import {
+  formatDateTime,
+  formatNumber,
+  formatTextNumbers,
+  formatTimeOnly,
+  localizeCourseTitle,
+  localizeServerMessage,
+  toLatinDigits,
+} from '../utils/i18n';
 
 interface StudyHubTabProps {
   courses: Course[];
+  lang?: AppLanguage;
 }
 
 interface StudySessionLog {
@@ -81,7 +91,23 @@ function playCompletionTone() {
   }
 }
 
-export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
+export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses, lang = 'ar' }) => {
+  const isEn = lang === 'en';
+
+  const formatSubjectOption = (raw: string): string => {
+    if (!isEn) return raw;
+    if (raw === 'جلسة دراسة عامة') return 'General Study Session';
+    if (raw === 'مادة عامة') return 'General Subject';
+    if (raw === 'مادة مخصصة') return 'Custom Subject';
+    if (raw === 'البرمجة') return 'Programming';
+    if (raw === 'قواعد البيانات') return 'Databases';
+    const dashMatch = raw.match(/^([A-Z0-9-]+)\s*-\s*(.+)$/);
+    if (dashMatch) {
+      return `${dashMatch[1]} - ${localizeCourseTitle(dashMatch[1], dashMatch[2], 'en')}`;
+    }
+    return toLatinDigits(raw);
+  };
+
   const defaultSubjects = useMemo(
     () =>
       courses.length > 0
@@ -174,10 +200,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
             id: `${Date.now()}`,
             subject: timerSubject || 'جلسة دراسة عامة',
             minutes: focusMinutes,
-            completedAt: new Date().toLocaleTimeString('ar-JO', {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
+            completedAt: formatTimeOnly(new Date(), lang),
           },
           ...prev.slice(0, 19),
         ]);
@@ -198,7 +221,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
     } else if (secondsLeft > 0) {
       completedRef.current = false;
     }
-  }, [secondsLeft, phase, focusMinutes, breakMinutes, currentRound, totalRounds, timerSubject]);
+  }, [secondsLeft, phase, focusMinutes, breakMinutes, currentRound, totalRounds, timerSubject, lang]);
 
   const updateFocusMinutes = (nextValue: number, forceSync = false) => {
     const clamped = clampInt(nextValue, 1, 120, focusMinutes);
@@ -334,7 +357,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
   const handleAiSummarize = async () => {
     const raw = rawLectureNotes.trim();
     if (!raw) {
-      setSummaryFeedback({ type: 'err', text: 'ألصق نص المحاضرة أو الملاحظات أولاً لتلخيصها.' });
+      setSummaryFeedback({
+        type: 'err',
+        text: isEn
+          ? 'Paste your lecture notes or text first to summarize.'
+          : 'ألصق نص المحاضرة أو الملاحظات أولاً لتلخيصها.',
+      });
       return;
     }
     setSummarizingAi(true);
@@ -344,7 +372,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          subjectTitle: resolvedSummarySubject,
+          subjectTitle: formatSubjectOption(resolvedSummarySubject),
           notes: raw,
         }),
       });
@@ -352,7 +380,11 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
       if (!res.ok || !data.ok) {
         setSummaryFeedback({
           type: 'err',
-          text: data.error || 'تعذر التلخيص التلقائي حالياً.',
+          text: data.error
+            ? localizeServerMessage(data.error, lang)
+            : isEn
+            ? 'Automatic summarization is unavailable right now.'
+            : 'تعذر التلخيص التلقائي حالياً.',
         });
         return;
       }
@@ -360,9 +392,17 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
       if (Array.isArray(data.keyPoints) && data.keyPoints.length > 0) {
         setKeyPoints(data.keyPoints.map((p: string) => `• ${p}`).join('\n'));
       }
-      setSummaryFeedback({ type: 'ok', text: 'تم توليد الملخص وأهم النقاط، يمكنك تعديلها وحفظها في مكان المادة.' });
+      setSummaryFeedback({
+        type: 'ok',
+        text: isEn
+          ? 'Summary and key points generated. You can edit and save them to the subject.'
+          : 'تم توليد الملخص وأهم النقاط، يمكنك تعديلها وحفظها في مكان المادة.',
+      });
     } catch {
-      setSummaryFeedback({ type: 'err', text: 'تعذر الاتصال بالخادم للتلخيص.' });
+      setSummaryFeedback({
+        type: 'err',
+        text: isEn ? 'Unable to reach the server for summarization.' : 'تعذر الاتصال بالخادم للتلخيص.',
+      });
     } finally {
       setSummarizingAi(false);
     }
@@ -374,11 +414,16 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
     const cleanSummary = summaryText.trim();
     const cleanPoints = keyPoints.trim();
     if (!cleanUnit || (!cleanSummary && !cleanPoints)) {
-      setSummaryFeedback({ type: 'err', text: 'أدخل عنوان الدرس أو الوحدة والملخص قبل الحفظ.' });
+      setSummaryFeedback({
+        type: 'err',
+        text: isEn
+          ? 'Enter a lesson or unit title and summary before saving.'
+          : 'أدخل عنوان الدرس أو الوحدة والملخص قبل الحفظ.',
+      });
       return;
     }
 
-    const nowText = new Date().toLocaleDateString('ar-JO', {
+    const nowText = formatDateTime(new Date(), lang, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -419,7 +464,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
     setRawLectureNotes('');
     setSummaryText('');
     setKeyPoints('');
-    setSummaryFeedback({ type: 'ok', text: `تم حفظ الملخص في مكان مادة "${resolvedSummarySubject}".` });
+    setSummaryFeedback({
+      type: 'ok',
+      text: isEn
+        ? `Summary saved under "${formatSubjectOption(resolvedSummarySubject)}".`
+        : `تم حفظ الملخص في مكان مادة "${resolvedSummarySubject}".`,
+    });
   };
 
   const handleEditSummary = (item: SubjectSummaryItem) => {
@@ -473,24 +523,24 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
           <button
             type="button"
             onClick={() => setActiveSubView((prev) => (prev === 'timer' ? 'all' : 'timer'))}
-            className={`min-h-[34px] px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+            className={`min-h-[34px] px-4 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
               activeSubView === 'timer'
-                ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                : 'text-slate-600 dark:text-blue-100/80 hover:text-[#1565FF] dark:hover:text-white'
+                ? 'bg-[#EEF5FF] dark:bg-[#103896] text-[#0E3A9E] dark:text-white border-[#2B82FF] shadow-xs hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white'
+                : 'border-transparent text-slate-600 dark:text-blue-100/80 hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white'
             }`}
           >
-            مؤقت الدراسة
+            {isEn ? 'Study Timer' : 'مؤقت الدراسة'}
           </button>
           <button
             type="button"
             onClick={() => setActiveSubView((prev) => (prev === 'summaries' ? 'all' : 'summaries'))}
-            className={`min-h-[34px] px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+            className={`min-h-[34px] px-4 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
               activeSubView === 'summaries'
-                ? 'bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] text-white shadow-sm'
-                : 'text-slate-600 dark:text-blue-100/80 hover:text-[#1565FF] dark:hover:text-white'
+                ? 'bg-[#EEF5FF] dark:bg-[#103896] text-[#0E3A9E] dark:text-white border-[#2B82FF] shadow-xs hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white'
+                : 'border-transparent text-slate-600 dark:text-blue-100/80 hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white'
             }`}
           >
-            تلخيص المواد
+            {isEn ? 'Course Summaries' : 'تلخيص المواد'}
           </button>
         </div>
       </div>
@@ -526,7 +576,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                   <span className="text-xs font-semibold text-blue-200">
-                    {phase === 'focus' ? 'وقت التركيز' : 'استراحة قصيرة'}
+                    {phase === 'focus'
+                      ? isEn
+                        ? 'Focus Time'
+                        : 'وقت التركيز'
+                      : isEn
+                      ? 'Short Break'
+                      : 'استراحة قصيرة'}
                   </span>
                   {isRunning ? (
                     <div
@@ -539,12 +595,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     <div
                       dir="ltr"
                       className="flex items-center justify-center text-3xl sm:text-4xl font-bold font-mono tabular-nums tracking-tight text-white mt-0.5"
-                      title="انقر لتعديل الوقت"
+                      title={isEn ? 'Click to edit time' : 'انقر لتعديل الوقت'}
                     >
                       <input
                         type="text"
                         inputMode="numeric"
-                        aria-label="تعديل الدقائق"
+                        aria-label={isEn ? 'Edit minutes' : 'تعديل الدقائق'}
                         value={editingClockField === 'mins' ? clockDraft : minsDisplay}
                         onFocus={() => {
                           setEditingClockField('mins');
@@ -563,7 +619,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                       <input
                         type="text"
                         inputMode="numeric"
-                        aria-label="تعديل الثواني"
+                        aria-label={isEn ? 'Edit seconds' : 'تعديل الثواني'}
                         value={editingClockField === 'secs' ? clockDraft : secsDisplay}
                         onFocus={() => {
                           setEditingClockField('secs');
@@ -581,7 +637,9 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     </div>
                   )}
                   <span className="text-[11px] text-blue-100/80 mt-1 tabular-nums">
-                    الجولة {currentRound} من {totalRounds}
+                    {isEn
+                      ? `Round ${formatNumber(currentRound, lang)} of ${formatNumber(totalRounds, lang)}`
+                      : `الجولة ${currentRound} من ${totalRounds}`}
                   </span>
                 </div>
               </div>
@@ -594,27 +652,43 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     if (editingClockField) commitClockEdit();
                     setIsRunning((r) => !r);
                   }}
-                  title={isRunning ? 'إيقاف مؤقت' : 'ابدأ الدراسة'}
-                  aria-label={isRunning ? 'إيقاف مؤقت' : 'ابدأ الدراسة'}
-                  className="w-10 h-10 rounded-full bg-[#EEF5FF] text-[#062266] hover:bg-[#DCEBFF] flex items-center justify-center shadow-md cursor-pointer"
+                  title={
+                    isRunning
+                      ? isEn
+                        ? 'Pause'
+                        : 'إيقاف مؤقت'
+                      : isEn
+                      ? 'Start studying'
+                      : 'ابدأ الدراسة'
+                  }
+                  aria-label={
+                    isRunning
+                      ? isEn
+                        ? 'Pause'
+                        : 'إيقاف مؤقت'
+                      : isEn
+                      ? 'Start studying'
+                      : 'ابدأ الدراسة'
+                  }
+                  className="w-10 h-10 rounded-full bg-[#EEF5FF] text-[#062266] border border-blue-300/80 hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white flex items-center justify-center shadow-md transition-all cursor-pointer"
                 >
                   {isRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 </button>
                 <button
                   type="button"
                   onClick={resetTimer}
-                  title="إعادة ضبط"
-                  aria-label="إعادة ضبط"
-                  className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 border border-blue-200/20 text-white flex items-center justify-center cursor-pointer"
+                  title={isEn ? 'Reset' : 'إعادة ضبط'}
+                  aria-label={isEn ? 'Reset' : 'إعادة ضبط'}
+                  className="w-10 h-10 rounded-full bg-[#EEF5FF]/90 text-[#062266] border border-blue-300/60 hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white flex items-center justify-center transition-all cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={switchPhase}
-                  title="تبديل بين التركيز والاستراحة"
-                  aria-label="تبديل بين التركيز والاستراحة"
-                  className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 border border-blue-200/20 text-white flex items-center justify-center cursor-pointer"
+                  title={isEn ? 'Switch between Focus and Break' : 'تبديل بين التركيز والاستراحة'}
+                  aria-label={isEn ? 'Switch between Focus and Break' : 'تبديل بين التركيز والاستراحة'}
+                  className="w-10 h-10 rounded-full bg-[#EEF5FF]/90 text-[#062266] border border-blue-300/60 hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white flex items-center justify-center transition-all cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
@@ -627,20 +701,20 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
                     <SlidersHorizontal className="w-4 h-4 text-blue-300" />
-                    <span>التحكم بإعدادات المؤقت</span>
+                    <span>{isEn ? 'Timer Settings' : 'التحكم بإعدادات المؤقت'}</span>
                   </div>
                   <select
                     value={timerSubject}
                     onChange={(e) =>
                       setTimerSettings((prev) => ({ ...prev, timerSubject: e.target.value }))
                     }
-                    aria-label="مادة جلسة الدراسة"
+                    aria-label={isEn ? 'Study session subject' : 'مادة جلسة الدراسة'}
                     className="min-h-[34px] max-w-full px-3 py-1 rounded-full bg-[#05153E]/85 border border-blue-200/25 text-[11px] font-medium text-blue-100 focus:outline-none focus:border-blue-300"
                   >
-                    <option value="جلسة دراسة عامة">جلسة دراسة عامة</option>
+                    <option value="جلسة دراسة عامة">{formatSubjectOption('جلسة دراسة عامة')}</option>
                     {timerSubjectOptions.map((sub) => (
                       <option key={sub} value={sub}>
-                        {sub}
+                        {formatSubjectOption(sub)}
                       </option>
                     ))}
                   </select>
@@ -650,13 +724,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   {/* Focus Minutes Control */}
                   <div className="rounded-2xl bg-[#05153E]/65 border border-blue-200/15 p-3 space-y-2">
                     <span className="block text-[11px] font-medium text-blue-200/90">
-                      مدة التركيز (دقيقة)
+                      {isEn ? 'Focus Duration (min)' : 'مدة التركيز (دقيقة)'}
                     </span>
                     <div className="flex items-center justify-between gap-1.5">
                       <button
                         type="button"
                         onClick={() => updateFocusMinutes(focusMinutes - 5)}
-                        title="إنقاص 5 دقائق"
+                        title={isEn ? 'Decrease by 5 min' : 'إنقاص 5 دقائق'}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -679,13 +753,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                           }
                           setFocusDraft(null);
                         }}
-                        aria-label="مدة التركيز بالدقائق"
+                        aria-label={isEn ? 'Focus duration in minutes' : 'مدة التركيز بالدقائق'}
                         className="w-14 text-center bg-transparent text-base font-bold font-mono tabular-nums text-white border-b border-transparent focus:border-blue-300/60 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => updateFocusMinutes(focusMinutes + 5)}
-                        title="زيادة 5 دقائق"
+                        title={isEn ? 'Increase by 5 min' : 'زيادة 5 دقائق'}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -696,13 +770,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   {/* Break Minutes Control */}
                   <div className="rounded-2xl bg-[#05153E]/65 border border-blue-200/15 p-3 space-y-2">
                     <span className="block text-[11px] font-medium text-blue-200/90">
-                      مدة الاستراحة (دقيقة)
+                      {isEn ? 'Break Duration (min)' : 'مدة الاستراحة (دقيقة)'}
                     </span>
                     <div className="flex items-center justify-between gap-1.5">
                       <button
                         type="button"
                         onClick={() => updateBreakMinutes(breakMinutes - 1)}
-                        title="إنقاص دقيقة"
+                        title={isEn ? 'Decrease by 1 min' : 'إنقاص دقيقة'}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -725,13 +799,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                           }
                           setBreakDraft(null);
                         }}
-                        aria-label="مدة الاستراحة بالدقائق"
+                        aria-label={isEn ? 'Break duration in minutes' : 'مدة الاستراحة بالدقائق'}
                         className="w-14 text-center bg-transparent text-base font-bold font-mono tabular-nums text-white border-b border-transparent focus:border-blue-300/60 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => updateBreakMinutes(breakMinutes + 1)}
-                        title="زيادة دقيقة"
+                        title={isEn ? 'Increase by 1 min' : 'زيادة دقيقة'}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -742,13 +816,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   {/* Total Rounds Control */}
                   <div className="rounded-2xl bg-[#05153E]/65 border border-blue-200/15 p-3 space-y-2">
                     <span className="block text-[11px] font-medium text-blue-200/90">
-                      عدد الجولات
+                      {isEn ? 'Total Rounds' : 'عدد الجولات'}
                     </span>
                     <div className="flex items-center justify-between gap-1.5">
                       <button
                         type="button"
                         onClick={() => updateTotalRounds(totalRounds - 1)}
-                        title="تقليل الجولات"
+                        title={isEn ? 'Decrease rounds' : 'تقليل الجولات'}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -771,13 +845,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                           }
                           setRoundsDraft(null);
                         }}
-                        aria-label="عدد الجولات"
+                        aria-label={isEn ? 'Total rounds' : 'عدد الجولات'}
                         className="w-14 text-center bg-transparent text-base font-bold font-mono tabular-nums text-white border-b border-transparent focus:border-blue-300/60 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => updateTotalRounds(totalRounds + 1)}
-                        title="زيادة الجولات"
+                        title={isEn ? 'Increase rounds' : 'زيادة الجولات'}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -793,7 +867,11 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-blue-100 flex items-center gap-1.5 tabular-nums">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>آخر الجلسات المكتملة ({sessions.length})</span>
+                      <span>
+                        {isEn
+                          ? `Recent Completed Sessions (${formatNumber(sessions.length, lang)})`
+                          : `آخر الجلسات المكتملة (${sessions.length})`}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -801,7 +879,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                       className="text-[11px] text-blue-200/80 hover:text-white flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
-                      <span>مسح السجل</span>
+                      <span>{isEn ? 'Clear History' : 'مسح السجل'}</span>
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -810,7 +888,8 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                         key={s.id}
                         className="px-3 py-1 rounded-full bg-white/12 border border-blue-200/15 text-[11px] text-white tabular-nums"
                       >
-                        {s.subject} · {s.minutes} د ({s.completedAt})
+                        {formatSubjectOption(s.subject)} · {formatNumber(s.minutes, lang)}{' '}
+                        {isEn ? 'min' : 'د'} ({formatTextNumbers(s.completedAt, lang)})
                       </span>
                     ))}
                   </div>
@@ -824,7 +903,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
       {/* 2. SUBJECT SUMMARY SPACES */}
       {(activeSubView === 'all' || activeSubView === 'summaries') && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left/Start Form: Create or AI-Summarize Subject */}
+          {/* Form: Create or AI-Summarize Subject */}
           <form
             onSubmit={handleSaveSummary}
             className="lg:col-span-5 rounded-3xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl p-5 sm:p-6 space-y-3.5 shadow-sm"
@@ -835,7 +914,13 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   <BookMarked className="w-4 h-4" />
                 </div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {editingId ? 'تعديل ملخص المادة' : 'مساحة تلخيص مادة'}
+                  {editingId
+                    ? isEn
+                      ? 'Edit Subject Summary'
+                      : 'تعديل ملخص المادة'
+                    : isEn
+                    ? 'Subject Summary Space'
+                    : 'مساحة تلخيص مادة'}
                 </h3>
               </div>
               {editingId && (
@@ -849,7 +934,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   }}
                   className="text-xs text-slate-500 dark:text-blue-200/75 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                 >
-                  إلغاء التعديل
+                  {isEn ? 'Cancel Edit' : 'إلغاء التعديل'}
                 </button>
               )}
             </div>
@@ -857,7 +942,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
             <div className="space-y-2.5">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-blue-200/80 mb-1">
-                  اختر المادة
+                  {isEn ? 'Select Subject' : 'اختر المادة'}
                 </label>
                 <select
                   value={effectiveSummarySubject}
@@ -866,10 +951,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 >
                   {defaultSubjects.map((sub) => (
                     <option key={sub} value={sub}>
-                      {sub}
+                      {formatSubjectOption(sub)}
                     </option>
                   ))}
-                  <option value="__custom__">+ إضافة اسم مادة أخرى</option>
+                  <option value="__custom__">
+                    {isEn ? '+ Add another subject name' : '+ إضافة اسم مادة أخرى'}
+                  </option>
                 </select>
               </div>
 
@@ -878,20 +965,24 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                   type="text"
                   value={customSummarySubject}
                   onChange={(e) => setCustomSummarySubject(e.target.value)}
-                  placeholder="اكتب اسم المادة الجديدة..."
+                  placeholder={isEn ? 'Enter new subject name...' : 'اكتب اسم المادة الجديدة...'}
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 />
               )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-blue-200/80 mb-1">
-                  عنوان الدرس أو الوحدة
+                  {isEn ? 'Lesson or Unit Title' : 'عنوان الدرس أو الوحدة'}
                 </label>
                 <input
                   type="text"
                   value={unitTitle}
                   onChange={(e) => setUnitTitle(e.target.value)}
-                  placeholder="مثال: الوحدة الثانية — التطبيع والعلاقات في SQL"
+                  placeholder={
+                    isEn
+                      ? 'e.g. Unit 2 — SQL Normalization & Relations'
+                      : 'مثال: الوحدة الثانية — التطبيع والعلاقات في SQL'
+                  }
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 />
               </div>
@@ -901,48 +992,62 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[#1565FF] dark:text-[#60A5FA] flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>تلخيص ذكي سريع (اختياري)</span>
+                    <span>{isEn ? 'Quick AI Summary (Optional)' : 'تلخيص ذكي سريع (اختياري)'}</span>
                   </span>
                   <button
                     type="button"
                     onClick={handleAiSummarize}
                     disabled={summarizingAi || !rawLectureNotes.trim()}
-                    className="px-3 py-1 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] disabled:opacity-45 text-white text-[11px] font-semibold cursor-pointer"
+                    className="px-3 py-1 rounded-full bg-[#EEF5FF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#0E3A9E] dark:text-white hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white disabled:opacity-45 disabled:pointer-events-none text-[11px] font-semibold transition-all cursor-pointer"
                   >
-                    {summarizingAi ? 'جاري التلخيص...' : 'لخّص النص'}
+                    {summarizingAi
+                      ? isEn
+                        ? 'Summarizing...'
+                        : 'جاري التلخيص...'
+                      : isEn
+                      ? 'Summarize'
+                      : 'لخّص النص'}
                   </button>
                 </div>
                 <textarea
                   rows={2}
                   value={rawLectureNotes}
                   onChange={(e) => setRawLectureNotes(e.target.value)}
-                  placeholder="ألصق هنا نص المحاضرة الطويل ليتم تلخيصه وتنظيمه..."
+                  placeholder={
+                    isEn
+                      ? 'Paste long lecture text here to summarize and organize...'
+                      : 'ألصق هنا نص المحاضرة الطويل ليتم تلخيصه وتنظيمه...'
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-blue-300/80 dark:border-blue-400/20 bg-[#F5F9FF] dark:bg-[#081C4D] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-blue-200/80 mb-1">
-                  الملخص الشامل للمادة
+                  {isEn ? 'Comprehensive Subject Summary' : 'الملخص الشامل للمادة'}
                 </label>
                 <textarea
                   rows={4}
                   value={summaryText}
                   onChange={(e) => setSummaryText(e.target.value)}
-                  placeholder="اكتب ملخصك المنظم للمادة أو الدرس هنا..."
+                  placeholder={
+                    isEn
+                      ? 'Write your structured summary for this subject or lesson...'
+                      : 'اكتب ملخصك المنظم للمادة أو الدرس هنا...'
+                  }
                   className="w-full px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF] leading-relaxed"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-blue-200/80 mb-1">
-                  أهم المفاهيم ونقاط المراجعة
+                  {isEn ? 'Key Concepts & Review Points' : 'أهم المفاهيم ونقاط المراجعة'}
                 </label>
                 <textarea
                   rows={3}
                   value={keyPoints}
                   onChange={(e) => setKeyPoints(e.target.value)}
-                  placeholder="• النقطة الأولى&#10;• النقطة الثانية"
+                  placeholder={isEn ? '• First point\n• Second point' : '• النقطة الأولى\n• النقطة الثانية'}
                   className="w-full px-3 py-2 rounded-2xl border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#2B82FF] leading-relaxed"
                 />
               </div>
@@ -962,20 +1067,30 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
 
             <button
               type="submit"
-              className="w-full min-h-[42px] px-4 py-2 rounded-full bg-gradient-to-r from-[#2B82FF] to-[#0E53D6] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+              className="w-full min-h-[42px] px-4 py-2 rounded-full bg-[#DCEBFF] dark:bg-[#061847] border border-blue-300/80 dark:border-blue-300/25 text-[#0E3A9E] dark:text-white hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
             >
               <Plus className="w-4 h-4" />
-              <span>{editingId ? 'تحديث الملخص المحفوظ' : 'حفظ في ملخصات المادة'}</span>
+              <span>
+                {editingId
+                  ? isEn
+                    ? 'Update Saved Summary'
+                    : 'تحديث الملخص المحفوظ'
+                  : isEn
+                  ? 'Save to Subject Summaries'
+                  : 'حفظ في ملخصات المادة'}
+              </span>
             </button>
           </form>
 
-          {/* Right/End Column: Dedicated Subject Spaces List */}
+          {/* Saved Subject Spaces List */}
           <div className="lg:col-span-7 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-300/75 dark:border-blue-300/25 bg-[#EEF5FF]/95 dark:bg-[#0A2363]/85 backdrop-blur-xl px-4 py-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#1565FF] dark:text-[#60A5FA]" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
-                  أماكن تلخيص المواد المحفوظة ({filteredSummaries.length})
+                  {isEn
+                    ? `Saved Subject Summaries (${formatNumber(filteredSummaries.length, lang)})`
+                    : `أماكن تلخيص المواد المحفوظة (${filteredSummaries.length})`}
                 </h3>
               </div>
               <select
@@ -983,10 +1098,10 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                 onChange={(e) => setFilterSubject(e.target.value)}
                 className="min-h-[36px] px-3 py-1 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#F5F9FF] dark:bg-[#05143B] text-xs text-slate-700 dark:text-blue-100 focus:outline-none"
               >
-                <option value="ALL">جميع المواد</option>
+                <option value="ALL">{isEn ? 'All Subjects' : 'جميع المواد'}</option>
                 {availableSummarySubjects.map((sub) => (
                   <option key={sub} value={sub}>
-                    {sub}
+                    {formatSubjectOption(sub)}
                   </option>
                 ))}
               </select>
@@ -996,10 +1111,12 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
               <div className="rounded-3xl border border-dashed border-blue-300/80 dark:border-blue-300/25 bg-[#E5F0FF]/90 dark:bg-[#0A2363]/75 backdrop-blur-md p-8 text-center space-y-2">
                 <BookMarked className="w-7 h-7 text-[#2B82FF] mx-auto opacity-80" />
                 <div className="text-sm font-semibold text-slate-800 dark:text-white">
-                  لا توجد ملخصات محفوظة بعد لهذه المادة
+                  {isEn ? 'No saved summaries yet for this subject' : 'لا توجد ملخصات محفوظة بعد لهذه المادة'}
                 </div>
                 <p className="text-xs text-slate-600 dark:text-blue-200/75">
-                  اختر المادة من النموذج المجاور واكتب ملخصك أو استخدم التلخيص الذكي لحفظه هنا للرجوع إليه وقت المراجعة.
+                  {isEn
+                    ? 'Select a subject from the form and write your summary or use AI summarization to save it here for review.'
+                    : 'اختر المادة من النموذج المجاور واكتب ملخصك أو استخدم التلخيص الذكي لحفظه هنا للرجوع إليه وقت المراجعة.'}
                 </p>
               </div>
             ) : (
@@ -1012,7 +1129,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <span className="text-[11px] font-bold text-[#1565FF] dark:text-[#60A5FA]">
-                          {item.subject}
+                          {formatSubjectOption(item.subject)}
                         </span>
                         <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                           {item.unitTitle}
@@ -1021,20 +1138,20 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-[11px] text-slate-400 dark:text-blue-200/65 flex items-center gap-1 ml-1 tabular-nums">
                           <Clock className="w-3 h-3" />
-                          {item.updatedAt}
+                          {formatTextNumbers(item.updatedAt, lang)}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleEditSummary(item)}
-                          title="تعديل"
-                          className="w-8 h-8 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#DCEBFF]/60 dark:bg-transparent text-slate-600 dark:text-blue-100 hover:bg-[#C8DFFF] dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                          title={isEn ? 'Edit' : 'تعديل'}
+                          className="w-8 h-8 rounded-full border border-blue-300/80 dark:border-blue-400/25 bg-[#DCEBFF]/80 dark:bg-[#061847] text-[#0E3A9E] dark:text-blue-100 hover:bg-[#072364] dark:hover:bg-[#072364] hover:bg-gradient-to-b hover:from-[#0A3594] hover:via-[#072364] hover:to-[#04143B] hover:border-blue-400/35 hover:text-white flex items-center justify-center transition-all cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteSummary(item.id)}
-                          title="حذف"
+                          title={isEn ? 'Delete' : 'حذف'}
                           className="w-8 h-8 rounded-full border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1051,7 +1168,7 @@ export const StudyHubTab: React.FC<StudyHubTabProps> = ({ courses }) => {
                     {item.keyPoints && (
                       <div className="space-y-1">
                         <div className="text-[11px] font-bold text-[#1565FF] dark:text-[#60A5FA]">
-                          أهم النقاط للمراجعة:
+                          {isEn ? 'Key Review Points:' : 'أهم النقاط للمراجعة:'}
                         </div>
                         <p className="text-xs text-slate-600 dark:text-blue-200/80 whitespace-pre-wrap leading-relaxed">
                           {item.keyPoints}
